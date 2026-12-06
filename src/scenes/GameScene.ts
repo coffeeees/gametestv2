@@ -58,6 +58,8 @@ export class GameScene extends Phaser.Scene {
   private paths!: PathService;
   private monsters!: MonsterManager;
   private hurtablesVersion = -1;
+  /** 길찾기에 반영된 정적 표적 충돌체 활성 상태 (바뀌면 격자·직선 검사 갱신) */
+  private navTargetKey = '';
   private colliderCount = 0;
   private readonly aimPoint = new Phaser.Math.Vector2();
   private readonly lastPos = new Phaser.Math.Vector2();
@@ -113,12 +115,10 @@ export class GameScene extends Phaser.Scene {
     }
     this.playerHurtable = new PlayerHurtable(this.player, this.stats);
 
-    // ---- 몬스터 (v0.0.3): 길찾기 격자는 지형 장애물 + 정적 표적 발판
-    const targetRects: Rect[] = this.targets.staticColliders.getChildren().map((c) => {
-      const b = (c as Phaser.GameObjects.Zone).body as Phaser.Physics.Arcade.StaticBody;
-      return { x: b.x, y: b.y, width: b.width, height: b.height };
-    });
-    this.nav = new NavGrid(MAP.tileSize, map.width, map.height, [...obstacleRects, ...targetRects], obstacles);
+    // ---- 몬스터 (v0.0.3): 길찾기 격자 = 지형 장애물 + 살아 있는 정적 표적 발판 (표적은 동적 사각형으로 갱신)
+    this.nav = new NavGrid(MAP.tileSize, map.width, map.height, obstacleRects, obstacles);
+    this.navTargetKey = '';
+    this.syncNavTargets();
     this.paths = new PathService(this.nav);
     this.monsters = new MonsterManager(
       this, this.nav, this.paths, obstacles, this.feedback,
@@ -183,6 +183,7 @@ export class GameScene extends Phaser.Scene {
     this.syncHurtables();
     this.combat.afterPhysics(dt);
     this.targets.update(dt, sprite.x, sprite.y, !this.stats.dead);
+    this.syncNavTargets();
     const d = this.debug;
     this.monsters.update(
       { dt, player: this.playerHurtable, playerAlive: !this.stats.dead, aiEnabled: d.aiEnabled },
@@ -214,6 +215,24 @@ export class GameScene extends Phaser.Scene {
     });
     this.writeStats();
     this.writeHud();
+  }
+
+  /** 활성 정적 표적 충돌체(파괴되면 비활성)를 길찾기 격자·직선 검사에 반영. 바뀐 경우에만 다시 만든다 */
+  private syncNavTargets(): void {
+    const zones = this.targets.staticColliders.getChildren() as Phaser.GameObjects.Zone[];
+    let key = '';
+    for (const z of zones) {
+      const b = z.body as Phaser.Physics.Arcade.StaticBody;
+      key += b.enable ? `${b.x},${b.y};` : '-;';
+    }
+    if (key === this.navTargetKey) return;
+    this.navTargetKey = key;
+    const rects: Rect[] = [];
+    for (const z of zones) {
+      const b = z.body as Phaser.Physics.Arcade.StaticBody;
+      if (b.enable) rects.push({ x: b.x, y: b.y, width: b.width, height: b.height });
+    }
+    this.nav.setDynamicRects(rects);
   }
 
   /**

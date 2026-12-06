@@ -53,7 +53,7 @@ const HALF_ARC = Phaser.Math.DegToRad(MUTANT.attackArcDeg) / 2;
  *  - recover : 정지, 공격 금지. 시간 끝 → 보이면 chase, 아니면 idle
  *  - stagger : 경직(피격) 또는 넉백 이동. 끝 → 교전 중이었으면 chase, 아니면 idle
  *  - dead    : AI·공격·충돌 비활성. 사망 연출 후 제거
- * AI OFF / 플레이어 사망: 예약 공격(windup) 취소 → idle 정지
+ * AI OFF / 플레이어 사망: 예약 공격(windup) 취소, 넉백 이동도 즉시 멈추고 → idle 정지
  */
 export class Mutant implements Hurtable, PathRequester {
   readonly hurtId = allocHurtId();
@@ -114,6 +114,11 @@ export class Mutant implements Hurtable, PathRequester {
   /** 마지막 감지 시점(시야 확인 시점)의 플레이어 위치. 감지 사이 프레임에 현재 위치를 몰래 읽지 않는다 */
   private seenX = 0;
   private seenY = 0;
+  /** 피격으로 인지한 플레이어 위치 (피격 순간에 기록, 경직이 끝난 뒤 추적 목표로 사용) */
+  private alertX = 0;
+  private alertY = 0;
+  /** 피격 순간 위치를 읽기 위한 플레이어 참조 (생성 시 관리자가 넣고, update 에서 갱신) */
+  playerRef: Hurtable | null = null;
   private animTime = 0;
 
   constructor(
@@ -186,7 +191,7 @@ export class Mutant implements Hurtable, PathRequester {
       this.die();
       return { applied, killed: true };
     }
-    if (MUTANT.aggroOnHit && (this.state === 'idle' || this.state === 'wander')) this.alertPending = true;
+    if (this.state === 'idle' || this.state === 'wander') this.raiseAlert();
     // 일반 피격 경직: 짧게, 최소 간격을 두고, 공격 준비 중에는 설정에 따라
     const canStun = this.stunCooldown <= 0 && this.state !== 'stagger' && (this.state !== 'windup' || MUTANT.hitCancelsWindup);
     if (canStun) {
@@ -199,8 +204,19 @@ export class Mutant implements Hurtable, PathRequester {
   /** 근접(V) 넉백: 항상 공격 준비를 취소하고 밀려난다. 벽·다른 개체는 Arcade 충돌로 통과하지 않음 */
   applyKnockback(dirX: number, dirY: number, speed: number): void {
     if (!this.alive) return;
-    if (this.state === 'idle' || this.state === 'wander') this.alertPending = MUTANT.aggroOnHit;
+    if (this.state === 'idle' || this.state === 'wander') this.raiseAlert();
     this.enterStagger(MUTANT.knockbackStaggerSec, dirX * speed, dirY * speed);
+  }
+
+  /**
+   * 피격 인지: 피격 **순간**의 플레이어 위치를 기록한다. 이후 위치는 정상 감지(시야)로만 갱신
+   * (경직이 끝날 때 현재 위치를 읽으면 그 사이 벽 뒤로 이동한 위치를 알게 된다 — v0.0.3 검수 지적)
+   */
+  private raiseAlert(): void {
+    if (!MUTANT.aggroOnHit || !this.playerRef) return;
+    this.alertPending = true;
+    this.alertX = this.playerRef.feetX;
+    this.alertY = this.playerRef.feetY;
   }
 
   // ---------------------------------------------------------------- PathRequester
@@ -309,8 +325,9 @@ export class Mutant implements Hurtable, PathRequester {
 
   /** 외부 정지 (AI OFF·플레이어 사망): 예약 공격 취소 */
   private haltForExternal(): void {
+    this.kbVX = this.kbVY = 0;
     if (this.state === 'idle') return;
-    if (this.state === 'stagger') return; // 넉백 이동은 물리대로 끝낸다
+    // 넉백 이동 중이어도 즉시 정지 (지시서 7·9절: 추적·이동·공격 정지)
     this.enterIdle();
   }
 
@@ -337,11 +354,21 @@ export class Mutant implements Hurtable, PathRequester {
     }
 
     if (this.stunCooldown > 0) this.stunCooldown -= dt;
+    this.playerRef = ctx.player;
     const px = ctx.player.feetX;
     const py = ctx.player.feetY;
     const dist = Math.hypot(px - this.feetX, py - this.feetY);
 
-    // ---- 경직 (AI 상태와 무관하게 물리적으로 끝까지 처리)
+    // ---- AI 정지 조건 (AI OFF·플레이어 사망): 넉백 이동 포함 즉시 정지, 예약 공격 취소
+    if (!ctx.aiEnabled || !ctx.playerAlive) {
+      this.haltForExternal();
+      this.alertPending = false;
+      this.body.setVelocity(0, 0);
+      this.syncVisual();
+      return;
+    }
+
+    // ---- 경직 (피격 경직 / 넉백 이동)
     if (this.state === 'stagger') {
       const sp = Math.hypot(this.kbVX, this.kbVY);
       if (sp > 0) {
@@ -354,9 +381,11 @@ export class Mutant implements Hurtable, PathRequester {
       if (this.staggerLeft <= 0) {
         this.kbVX = this.kbVY = 0;
         this.body.setVelocity(0, 0);
-        const resume = ctx.aiEnabled && ctx.playerAlive && (this.engaged || this.alertPending);
+        // 목표: 피격 인지 위치 > 마지막으로 본 위치. 둘 다 없으면 대기 (현재 위치를 몰래 읽지 않음)
+        const goal = this.alertPending ? { x: this.alertX, y: this.alertY } : this.lastSeen;
+        const resume = (this.engaged || this.alertPending) && goal !== null;
         if (resume) {
-          if (this.alertPending || !this.lastSeen) this.lastSeen = { x: px, y: py };
+          this.lastSeen = goal;
           this.alertPending = false;
           this.enterChase();
         } else {
@@ -364,15 +393,6 @@ export class Mutant implements Hurtable, PathRequester {
           this.enterIdle();
         }
       }
-      this.syncVisual();
-      return;
-    }
-
-    // ---- AI 정지 조건
-    if (!ctx.aiEnabled || !ctx.playerAlive) {
-      this.haltForExternal();
-      this.alertPending = false;
-      this.body.setVelocity(0, 0);
       this.syncVisual();
       return;
     }
@@ -394,7 +414,7 @@ export class Mutant implements Hurtable, PathRequester {
     }
     if (this.alertPending) {
       this.alertPending = false;
-      this.lastSeen = { x: px, y: py };
+      this.lastSeen = { x: this.alertX, y: this.alertY };
       this.enterChase();
     }
 
@@ -515,13 +535,24 @@ export class Mutant implements Hurtable, PathRequester {
         vy = (vy / l) * max;
       }
     }
-    // 정지 중인데 몸이 다른 개체와 겹쳐 있으면 천천히 떨어진다 (영구 겹침·끼임 방지)
+    // 몸이 다른 개체와 실제로 겹쳐 있으면 (이동·정지 상태와 무관하게) 겹침을 푼다.
+    // Arcade 충돌은 깊이 겹친 바디(겹침 > 바이어스)를 분리하지 못하므로 속도로 해소한다:
+    //  ① 겹친 이웃 쪽으로 파고드는 속도 성분 제거 ② 떨어지는 방향으로 overlapPushSpeed 추가
+    // 벽은 Arcade 충돌로 그대로 막히므로 위치를 직접 옮기지 않는다
     let pushing = false;
-    if (vx === 0 && vy === 0 && (pushX !== 0 || pushY !== 0)) {
+    if (pushX !== 0 || pushY !== 0) {
       const l = Math.hypot(pushX, pushY);
-      vx = (pushX / l) * MUTANT.overlapPushSpeed;
-      vy = (pushY / l) * MUTANT.overlapPushSpeed;
-      pushing = true;
+      const nx = pushX / l;
+      const ny = pushY / l;
+      const into = vx * nx + vy * ny;
+      if (into < 0) {
+        vx -= into * nx;
+        vy -= into * ny;
+      }
+      pushing = vx === 0 && vy === 0;
+      const ps = Math.min(MUTANT.overlapPushMax, MUTANT.overlapPushSpeed + l * MUTANT.overlapPushPerPx);
+      vx += nx * ps;
+      vy += ny * ps;
     }
     this.body.setVelocity(vx, vy);
     if (vx !== 0 && !pushing) this.sprite.setFlipX(vx < 0);

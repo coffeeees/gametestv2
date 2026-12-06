@@ -50,6 +50,8 @@ export class MonsterManager {
   totalSpawned = 0;
   totalRemoved = 0;
   private lastAlive = 0;
+  /** 마지막 갱신의 플레이어 (새로 생성한 개체가 첫 갱신 전에 피격돼도 피격 인지 위치를 기록할 수 있게) */
+  private lastPlayer: Hurtable | null = null;
   private readonly overlay: Phaser.GameObjects.Graphics;
   private readonly debugGfx: Phaser.GameObjects.Graphics;
   private rng: () => number;
@@ -163,6 +165,7 @@ export class MonsterManager {
 
   private add(x: number, y: number): Mutant {
     const m = new Mutant(this.group, x, y, x, y, this.rng);
+    m.playerRef = this.lastPlayer;
     this.monsters.push(m);
     this.totalSpawned++;
     this.version++;
@@ -191,6 +194,7 @@ export class MonsterManager {
   update(ctx: Omit<MonsterContext, 'nav' | 'paths' | 'obstacles' | 'fb'>, debug: MonsterDebugFlags | null): void {
     const t0 = performance.now();
     const full: MonsterContext = { ...ctx, nav: this.nav, paths: this.paths, obstacles: this.obstacles, fb: this.fb };
+    this.lastPlayer = ctx.player;
     this.computeSeparation();
     let changed = false;
     for (let i = 0; i < this.monsters.length; i++) {
@@ -278,10 +282,12 @@ export class MonsterManager {
             this.sepX[j] -= ddx * w;
             this.sepY[j] -= ddy * w;
             if (Math.abs(ddx) < bw && Math.abs(ddy) < bh) {
-              this.pushX[i] += ddx / d;
-              this.pushY[i] += ddy / d;
-              this.pushX[j] -= ddx / d;
-              this.pushY[j] -= ddy / d;
+              // 방향 × 겹친 깊이 (두 축 중 작은 침투량, px) → 크기가 겹침 깊이를 나타낸다
+              const depth = Math.max(0.5, Math.min(bw - Math.abs(ddx), bh - Math.abs(ddy)));
+              this.pushX[i] += (ddx / d) * depth;
+              this.pushY[i] += (ddy / d) * depth;
+              this.pushX[j] -= (ddx / d) * depth;
+              this.pushY[j] -= (ddy / d) * depth;
             }
           }
         }

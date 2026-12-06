@@ -204,7 +204,7 @@ const tc = (t) => t * TS + TS / 2; // 타일 중심 (월드 px)
 
   // ================================================================ 6. 길찾기: 가로 벽(42행 44~55열) 우회
   await ev(([x, y]) => { T.setup(); T.placeP(x, y); T.h().stats.godMode = true; }, [tc(47), tc(44)]);
-  await ev(([x, y]) => { const m = T.mon(x, y); m.alertPending = true; }, [tc(47), tc(40)]); // 피격 경보와 같은 경로로 교전 시작
+  await ev(([x, y]) => { const m = T.mon(x, y); m.playerRef = T.h().playerHurtable; m.raiseAlert(); }, [tc(47), tc(40)]); // 피격 경보와 같은 경로로 교전 시작
   await ev(() => T.startRec());
   const reached = await until(() => T.dist(T.m()) <= 40 || T.m().state === 'windup', null, 8000);
   const pRec = await ev(() => T.stopRec());
@@ -506,7 +506,7 @@ const tc = (t) => t * TS + TS / 2; // 타일 중심 (월드 px)
       const a = (i / 30) * Math.PI * 2; const r = 200 + (i % 3) * 90;
       h.monsters.spawnNear(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, p.x, p.y);
     }
-    for (const m of h.monsters.monsters) m.alertPending = true;
+    for (const m of h.monsters.monsters) { m.playerRef = h.playerHurtable; m.raiseAlert(); } // 피격 인지와 같은 경로로 전원 교전
   });
   await ev(() => T.startRec());
   await page.waitForTimeout(8000);
@@ -692,6 +692,132 @@ const tc = (t) => t * TS + TS / 2; // 타일 중심 (월드 px)
   }
   const diff2 = keys1.filter((k) => r5[k] !== r0[k]);
   C.check('장면 재시작 5회: 오브젝트·물리 바디·충돌체·리스너 수 동일', diff2.length === 0, diff2.map((k) => `${k} ${r0[k]}→${r5[k]}`).join(', '));
+
+  // ================================================================ 15. v0.0.3 검수 지적 회귀 (Codex, 커밋 520a3e4)
+  await ev(() => T.instrument());
+  // [P2-1] 정적 표적을 가로지르는 직선 이동·경로 단축 → 표적 왼쪽에 끼임
+  const tg = await ev(() => {
+    T.setup();
+    const h = T.h(); h.stats.godMode = true;
+    const t = h.targets.targets.find((x) => x.kind === 'normal' && Math.abs(x.feetX - 1136) < 1 && Math.abs(x.feetY - 890) < 1);
+    if (!t) return null;
+    T.placeP(1216, 885);
+    const m = T.mon(1056, 885);
+    const b = t.collider.body;
+    const rect = { x: b.x, y: b.y, width: b.width, height: b.height };
+    const nav = h.nav;
+    const r = nav.findPath(1056, 885, 1216, 885);
+    let crosses = false; let px = 1056, py = 885;
+    const segHit = (x0, y0, x1, y1) => { // 선분-사각형 (여유 없음)
+      const n = 64; for (let k = 0; k <= n; k++) { const x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n; if (x > rect.x && x < rect.x + rect.width && y > rect.y && y < rect.y + rect.height) return true; } return false; };
+    if (r) for (const q of r.points) { if (segHit(px, py, q.x, q.y)) crosses = true; px = q.x; py = q.y; }
+    return { rect, mon: !!m, clear: nav.clearLine(1056, 885, 1216, 885), n: r ? r.points.length : -1, crosses };
+  });
+  C.check('[검수 P2-1] 표적 (1136,890) 을 가로지르는 직선 검사 false, 경로가 표적을 지나지 않음', tg && tg.mon && !tg.clear && tg.n >= 2 && !tg.crosses, JSON.stringify(tg));
+  await ev(() => T.startRec());
+  const tgReach = await until(() => T.dist(T.m()) <= 40 || T.m().state === 'windup', null, 8000);
+  {
+    const rec = await ev(() => T.stopRec());
+    const tSec = (rec[rec.length - 1].t - rec[0].t) / 1000;
+    const inRect = rec.filter((f) => f.ms[0] && f.ms[0].bx < tg.rect.x + tg.rect.width && f.ms[0].bx + f.ms[0].bw > tg.rect.x && f.ms[0].by < tg.rect.y + tg.rect.height && f.ms[0].by + f.ms[0].bh > tg.rect.y).length;
+    C.check('[검수 P2-1] 몬스터 (1056,885) → 플레이어 (1216,885): 표적을 우회해 공격 사거리 도달', tgReach && inRect === 0, `${tSec.toFixed(2)}s, 표적 바디 겹침 ${inRect}프레임`);
+  }
+  const tgDyn = await ev(() => {
+    const h = T.h();
+    const t = h.targets.targets.find((x) => x.kind === 'normal' && Math.abs(x.feetX - 1136) < 1);
+    t.applyDamage(99999);
+    return new Promise((res) => setTimeout(() => {
+      const afterBreak = h.nav.clearLine(1056, 885, 1216, 885);
+      T.s().resetTargets();
+      setTimeout(() => res({ afterBreak, afterReset: h.nav.clearLine(1056, 885, 1216, 885), dyn: h.nav.dynamicRects.length }), 100);
+    }, 100));
+  });
+  C.check('[검수 P2-1] 표적 파괴 → 길찾기에서 제거, 리셋 → 다시 막힘', tgDyn.afterBreak && !tgDyn.afterReset && tgDyn.dyn === 4, JSON.stringify(tgDyn));
+
+  // [P2-2] 피격 경직이 끝날 때 시야 밖으로 이동한 플레이어의 새 좌표를 읽음
+  for (const kind of ['권총 피격', '근접 넉백']) {
+    await ev(() => { T.setup(); T.placeP(1758, 690); });
+    await ev(() => { const m = T.mon(1680, 560); m.body.reset(1680, 560); m.senseLeft = 99; m.idleLeft = 99; });
+    await frames(page, 3);
+    const hit = await ev((kind) => {
+      const m = T.m(); const p0 = T.pf();
+      const los0 = T.h().obstacles.hasLineOfSight(m.feetX, m.feetY, p0.x, p0.y);
+      const st0 = m.state;
+      m.senseLeft = 0; // 이후 감지는 정상 주기로
+      if (kind === '권총 피격') m.applyDamage(20); else m.applyKnockback(0, -1, 0);
+      T.placeP(1811.333333, 690); // 벽 뒤로 이동 (대시 결과와 같은 위치)
+      const p1 = T.pf();
+      T.startRec();
+      T.lsLog = [];
+      T.lsHook = () => T.lsLog.push({ st: m.state, vis: m.visible, ls: m.lastSeen && { ...m.lastSeen } });
+      T.s().events.on('postupdate', T.lsHook);
+      return { st0, los0, p0, p1, los1: T.h().obstacles.hasLineOfSight(m.feetX, m.feetY, p1.x, p1.y) };
+    }, kind);
+    await page.waitForTimeout(500);
+    const lsRes = await ev(() => { T.stopRec(); T.s().events.off('postupdate', T.lsHook); return T.lsLog; });
+    const firstChase = lsRes.find((f) => f.st === 'chase');
+    const leaked = lsRes.filter((f) => !f.vis && f.ls && Math.abs(f.ls.x - hit.p1.x) < 0.5 && Math.abs(f.ls.y - hit.p1.y) < 0.5).length;
+    C.check(`[검수 P2-2] ${kind} 후 벽 뒤로 이동: 경직 종료 시 목표 = 피격 순간 위치, 시야 없이 새 좌표를 기록하지 않음`,
+      hit.st0 === 'idle' && hit.los0 && !hit.los1 && firstChase && Math.abs(firstChase.ls.x - hit.p0.x) < 0.5 && Math.abs(firstChase.ls.y - hit.p0.y) < 0.5 && leaked === 0,
+      JSON.stringify({ st0: hit.st0, los0: hit.los0, los1: hit.los1, hitPos: hit.p0, newPos: hit.p1, firstChase: firstChase && firstChase.ls, leaked }));
+  }
+
+  // [P3-5] 넉백 이동 중 AI OFF / 플레이어 사망 → 즉시 정지
+  for (const cause of ['AI OFF', '플레이어 사망']) {
+    await ev(([x, y]) => { T.setup(); T.placeP(x - 200, y); T.mon(x, y); }, [OPEN.x, OPEN.y]);
+    await frames(page, 2);
+    await ev(() => T.m().applyKnockback(1, 0, 300));
+    await frames(page, 2);
+    const k0 = await ev((cause) => { const h = T.h(); if (cause === 'AI OFF') h.debug.aiEnabled = false; else h.stats.damage(1000); return T.m().feetX; }, cause);
+    await frames(page, 2);
+    const k1 = await ev(() => ({ x: T.m().feetX, st: T.m().state, vx: T.m().body.velocity.x }));
+    await page.waitForTimeout(300);
+    const k2 = await ev(() => ({ x: T.m().feetX, st: T.m().state, vx: T.m().body.velocity.x }));
+    C.check(`[검수 P3-5] 넉백 이동 중 ${cause} → 즉시 정지(대기, 속도 0, 이후 이동 없음)`, k1.st === 'idle' && k1.vx === 0 && Math.abs(k2.x - k1.x) < 0.01 && k1.x - k0 < 12, JSON.stringify({ k0, k1, k2 }));
+    await ev(() => { T.h().debug.aiEnabled = true; T.s().resetPlayer(); });
+  }
+
+  // [P2-3] 다수 교전 몸 겹침 지속: 배치 위상 5종 × 60/30fps
+  {
+    const res = [];
+    for (const fps of [60, 30]) for (const ph of [0, 0.13, 0.29, 0.41, 0.57]) {
+      res.push(await ev(([fps, ph, ox, oy]) => new Promise((done) => {
+        const g = window.__game; const s = T.s(); const h = T.h(); const lp = g.loop;
+        const setFps = (f) => { lp.fpsLimit = f; lp.hasFpsLimit = f > 0; lp._limitRate = f > 0 ? 1000 / f : 0; lp.sleep(); lp.wake(); };
+        setFps(fps === 30 ? 30 : 0);
+        T.setup(); h.stats.godMode = true; T.placeP(ox, oy);
+        for (let i = 0; i < 30; i++) { const a = (i / 30 + ph) * Math.PI * 2; const r = 200 + ((i + Math.round(ph * 10)) % 3) * 90; h.monsters.spawnNear(ox + Math.cos(a) * r, oy + Math.sin(a) * r, ox, oy); }
+        for (const m of h.monsters.monsters) { m.playerRef = h.playerHurtable; m.raiseAlert(); m.senseLeft = Math.random() * 0.1; }
+        const obs = h.obstacles.all();
+        const run = new Map(); let longest = 0, maxO = 0, obsHit = 0, frames = 0; let last = performance.now(); const t0 = last;
+        const f = () => {
+          const now = performance.now(); const dt = (now - last) / 1000; last = now; frames++;
+          const ms = h.monsters.monsters; const seen = new Set();
+          for (let i = 0; i < ms.length; i++) {
+            const a = ms[i].body;
+            if (obs.some((o) => a.x + 0.5 < o.x + o.width && a.right - 0.5 > o.x && a.y + 0.5 < o.y + o.height && a.bottom - 0.5 > o.y)) obsHit++;
+            for (let j = i + 1; j < ms.length; j++) {
+              const b = ms[j].body;
+              const o = Math.min(Math.min(a.right, b.right) - Math.max(a.x, b.x), Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y));
+              if (o > 0) maxO = Math.max(maxO, o);
+              if (o > 4) { const k = i + '-' + j; seen.add(k); const v = (run.get(k) || 0) + dt; run.set(k, v); longest = Math.max(longest, v); }
+            }
+          }
+          for (const k of [...run.keys()]) if (!seen.has(k)) run.delete(k);
+          if (now - t0 > 6000) {
+            s.events.off('postupdate', f); setFps(0);
+            const p = T.pf();
+            done({ fps, ph, frames, longest: +longest.toFixed(3), maxO: +maxO.toFixed(2), obsHit, near: ms.filter((m) => Math.hypot(m.feetX - p.x, m.feetY - p.y) < 120).length });
+          }
+        };
+        s.events.on('postupdate', f);
+      }), [fps, ph, OPEN.x, OPEN.y]));
+    }
+    const worst = Math.max(...res.map((r) => r.longest));
+    console.log('  군집', res.map((r) => `${r.fps}fps/${r.ph}: 최장 ${r.longest}s 최대 ${r.maxO}px 근접 ${r.near}`).join(' | '));
+    C.check('[검수 P2-3] 30마리 교전 (배치 위상 5종 × 60/30fps): 같은 쌍의 4px 초과 겹침 0.5초 미만', worst < 0.5, `최장 ${worst}s`);
+    C.check('[검수 P2-3] 겹침 해소 중 장애물 겹침 0, 전원 접근 (120px 이내 ≥ 20)', res.every((r) => r.obsHit === 0 && r.near >= 20), JSON.stringify(res.map((r) => [r.obsHit, r.near])));
+  }
 
   // ================================================================ 콘솔
   C.check('콘솔 오류·경고 없음', errors.length === 0, errors.slice(0, 5).join(' | '));

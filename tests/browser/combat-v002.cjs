@@ -51,6 +51,19 @@ const near = (a, b, eps) => Math.abs(a - b) <= eps;
       h.camera.stopShake();
       h.monsters.clear(); // v0.0.3: 배회 몬스터가 전투 측정에 끼어들지 않도록 제거
     };
+    /** 모든 연출 풀을 상한 이상으로 요청해 상한까지 채운 뒤 정리 (풀 크기를 결정적으로 만들고 상한 준수 확인) */
+    T.fillPools = () => {
+      const h = T.h(); const fb = h.feedback; const p = h.player.sprite;
+      for (let i = 0; i < 80; i++) {
+        fb.casings.eject(p.x, p.y, 22, 0, 1, 1, 0);
+        fb.numbers.show(p.x, p.y, '1');
+        fb.afterimages.emitFrom(p, 0, true);
+        fb.vfx.play('muzzle', p.x, p.y, 0, 1);
+      }
+      const sizes = { casing: fb.casings.pool.items.length, ghost: fb.afterimages.pool.items.length, number: fb.numbers.pool.items.length, vfx: fb.vfx.totalSprites };
+      fb.casings.clear(); fb.afterimages.clear(); fb.numbers.clear(); fb.vfx.stopAll();
+      return sizes;
+    };
     T.target = (kind) => T.h().targets.targets.find((t) => t.kind === kind);
     T.pos = () => { const p = T.h().player.sprite; return { x: p.x, y: p.y }; };
     T.clear = (x0, y0, x1, y1) => !T.h().obstacles.raycast(x0, y0, x1, y1, 2);
@@ -696,6 +709,8 @@ const near = (a, b, eps) => Math.abs(a - b) <= eps;
       // 연출 풀(잔상·탄피·숫자·PixelFX·투사체)은 상한까지 필요 시 생성되므로 프레임 타이밍에 따라 크기가 다를 수 있다 → 제외하고 비교
       children: s.children.length - h.feedback.afterimages.pool.items.length - h.feedback.casings.pool.items.length - h.feedback.numbers.pool.items.length - h.feedback.vfx.totalSprites - h.projectiles.spriteCount,
       uiChildren: ui.children.length,
+      rawChildren: s.children.length,
+      casingPool: h.feedback.casings.pool.items.length, ghostPool: h.feedback.afterimages.pool.items.length, numberPool: h.feedback.numbers.pool.items.length,
       projSprites: h.projectiles.spriteCount, vfxSprites: h.feedback.vfx.totalSprites,
       projActive: h.projectiles.count(), vfxActive: h.feedback.vfx.activeCount,
       gameEvents: ln(g.events), sceneEvents: ln(s.events), inputEvents: ln(s.input), worldEvents: ln(s.physics.world),
@@ -723,6 +738,9 @@ const near = (a, b, eps) => Math.abs(a - b) <= eps;
   console.log('  counts after ', JSON.stringify(c1));
   C.check('40발·대시·근접·리셋 후 활성 투사체/VFX 0, 스프라이트 풀 상한 이내', c1.projActive === 0 && c1.vfxActive === 0 && c1.projSprites <= 64 + 8 && c1.vfxSprites <= 48, `투사체 풀 ${c1.projSprites}, VFX 풀 ${c1.vfxSprites}`);
   C.check('리스너 수 증가 없음 (게임·씬·입력·물리)', c1.gameEvents === c0.gameEvents && c1.sceneEvents === c0.sceneEvents && c1.inputEvents === c0.inputEvents && c1.worldEvents === c0.worldEvents);
+  C.check('연출 풀 크기 상한 이내 (탄피 ≤24, 잔상 ≤12, 숫자 ≤24)', c1.casingPool <= 24 && c1.ghostPool <= 12 && c1.numberPool <= 24, `탄피 ${c1.casingPool}, 잔상 ${c1.ghostPool}, 숫자 ${c1.numberPool}`);
+  const filled = await ev(() => T.fillPools());
+  C.check('연출 풀을 80회씩 요청해도 상한에서 멈춤 (탄피 24, 잔상 12, 숫자 24, PixelFX 48)', filled.casing === 24 && filled.ghost === 12 && filled.number === 24 && filled.vfx === 48, JSON.stringify(filled));
   C.check('리셋 후 연출 정리 (캐싱·잔상·숫자는 수명 후 0)', await ev(() => T.h().feedback.casings.active === 0 && T.h().feedback.afterimages.active === 0 && T.h().feedback.numbers.active === 0));
 
   // 씬 재시작 5회
@@ -734,12 +752,14 @@ const near = (a, b, eps) => Math.abs(a - b) <= eps;
     await ev(() => { T.instrument(); T.resetAll(); });
     await placeAndAim(SPAWN.x, SPAWN.y, 0);
     await fireOnce(); await page.waitForTimeout(300); await tap(page, ' '); await page.waitForTimeout(800);
+    await ev(() => T.fillPools()); // 풀을 상한까지 채운 상태로 비교 → 이전 씬의 풀 객체가 남으면 rawChildren 이 늘어난다
+    await page.waitForTimeout(50);
     const c = await counts();
     if (i === 0) r0 = c;
     if (i === 4) {
       console.log('  restart #1', JSON.stringify(r0));
       console.log('  restart #5', JSON.stringify(c));
-      const keys = ['children', 'uiChildren', 'gameEvents', 'sceneEvents', 'inputEvents', 'worldEvents', 'kbKeys', 'textures', 'anims', 'projSprites'];
+      const keys = ['children', 'rawChildren', 'casingPool', 'ghostPool', 'numberPool', 'vfxSprites', 'uiChildren', 'gameEvents', 'sceneEvents', 'inputEvents', 'worldEvents', 'kbKeys', 'textures', 'anims', 'projSprites'];
       const diff = keys.filter((k) => c[k] !== r0[k]);
       C.check('씬 재시작 5회: 오브젝트·리스너·키·텍스처·애니메이션 수 동일', diff.length === 0, diff.map((k) => `${k} ${r0[k]}→${c[k]}`).join(', '));
     }

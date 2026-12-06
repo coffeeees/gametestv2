@@ -1,4 +1,4 @@
-import { Rect } from '../combat/Geometry';
+import { Rect, segmentVsRect } from '../combat/Geometry';
 import { StaticObstacles } from '../combat/StaticObstacles';
 import { PATHFINDING } from '../config/MonsterSettings';
 
@@ -21,17 +21,24 @@ const DY = [0, 0, 1, -1, 1, -1, 1, -1];
 /**
  * 타일 단위 이동 가능 격자 + A* 길찾기.
  *
- *  - 장애물 발판 사각형(벽·나무·상자, 정적 표적)과 한 픽셀이라도 겹치는 타일은 막힌 타일
+ *  - 장애물 발판 사각형(벽·나무·상자)과 살아 있는 정적 표적 발판에 한 픽셀이라도 겹치는 타일은 막힌 타일
+ *  - 격자(A*)·직선 이동 검사(clearLine)·경로 단축은 같은 장애물 집합(지형 + 동적 사각형)을 쓴다
+ *    (지형만 보는 직선 검사가 A* 가 피한 표적을 다시 가로지르던 문제 수정)
  *  - 8방향 이동. 대각선은 양옆 두 직교 타일이 모두 열려 있을 때만 허용 (모서리 관통 금지)
  *  - 확장 노드 상한(PATHFINDING.maxExpand)을 넘으면 실패 → 무한 탐색 없음
  *  - 결과 경로는 장애물 여유(clearancePad)를 둔 직선 검사로 불필요한 경유점을 줄인다
  *
- * 배열은 한 번 만들고 세대 번호로 재사용해 탐색마다 메모리를 할당하지 않는다.
+ * 탐색 작업 배열(g/f/parent/세대/힙)은 한 번 만들고 세대 번호로 재사용한다.
+ * (결과 경로의 경유점 배열은 탐색마다 새로 만든다)
  */
 export class NavGrid {
   readonly cols: number;
   readonly rows: number;
   private readonly blocked: Uint8Array;
+  /** 지형 + 맵 가장자리만 막은 기본 격자 (동적 사각형 갱신 시 복원용) */
+  private readonly baseBlocked: Uint8Array;
+  /** 바뀔 수 있는 막힘 사각형 (살아 있는 정적 표적 발판) */
+  private dynRects: Rect[] = [];
   private readonly g: Float32Array;
   private readonly f: Float32Array;
   private readonly parent: Int32Array;
@@ -69,6 +76,18 @@ export class NavGrid {
       this.blocked[y * cols] = 1;
       this.blocked[y * cols + cols - 1] = 1;
     }
+    this.baseBlocked = this.blocked.slice();
+  }
+
+  /** 동적 막힘 사각형 교체 (표적 파괴·리셋 시). 격자와 직선 검사에 함께 반영 */
+  setDynamicRects(rects: readonly Rect[]): void {
+    this.dynRects = rects.map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height }));
+    this.blocked.set(this.baseBlocked);
+    for (const r of this.dynRects) this.blockRect(r);
+  }
+
+  get dynamicRects(): readonly Rect[] {
+    return this.dynRects;
   }
 
   /** 사각형과 겹치는 타일을 막는다 (경계에 딱 닿기만 하는 타일은 제외) */
@@ -122,7 +141,10 @@ export class NavGrid {
 
   /** 두 점 사이를 몸 폭(clearancePad)만큼 여유를 두고 직선으로 갈 수 있는지 */
   clearLine(x0: number, y0: number, x1: number, y1: number): boolean {
-    return !this.obstacles.raycast(x0, y0, x1, y1, PATHFINDING.clearancePad);
+    const pad = PATHFINDING.clearancePad;
+    if (this.obstacles.raycast(x0, y0, x1, y1, pad)) return false;
+    for (const r of this.dynRects) if (segmentVsRect(x0, y0, x1, y1, r, pad) >= 0) return false;
+    return true;
   }
 
   /**

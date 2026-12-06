@@ -47,5 +47,5 @@
 | 몬스터 수치·AI | 모두 임시값 (GAME_DESIGN 4.4) | `config/MonsterSettings.ts` |
 | 몬스터 그래픽·연출 | 임시 도트 4프레임 (대기·걷기 2·공격 준비), 쓰러진 모습 1장. 피격 경직·넉백 전용 모션 없음 (점멸만) | `assets/placeholders/drawMonster.ts` |
 | 몬스터 공격 예고 | 바닥에 그린 빨간 부채꼴 (Graphics). PixelFX 에 탑다운 예고 효과 없음 | `MonsterManager.drawOverlay` |
-| 길찾기 | 32px 타일 격자 A* (8방향, 모서리 끼어 지나가기 금지). 맵이 바뀌지 않는다고 가정 (움직이는 장애물·넉백 표적은 격자에 없음 → 막힘 감지 후 재탐색) | `ai/NavGrid.ts`, `ai/PathService.ts` |
+| 길찾기 | 32px 타일 격자 A* (8방향, 모서리 끼어 지나가기 금지). 지형은 바뀌지 않는다고 가정. 정적 표적은 파괴·리셋 시 격자·직선 검사에 반영. 움직이는 장애물·넉백 표적은 격자에 없음 → 막힘 감지 후 재탐색 | `ai/NavGrid.ts`, `ai/PathService.ts` |
 | 대량 몬스터 렌더링 성능 | 소프트웨어 WebGL(SwiftShader) 측정에서 교전 50마리 이상 FPS 저하. 실제 GPU 측정 미실시 (TECHNICAL_DESIGN 11) | |

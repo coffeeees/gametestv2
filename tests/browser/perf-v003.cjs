@@ -31,7 +31,7 @@ const COUNTS = [1, 10, 30, 50, 100];
         const a = (i / n) * Math.PI * 2 + i * 0.37; const r = 200 + (i % 5) * 60;
         h.monsters.spawnNear(x + Math.cos(a) * r, y + Math.sin(a) * r, x, y);
       }
-      for (const m of h.monsters.monsters) m.alertPending = true;
+      for (const m of h.monsters.monsters) { m.playerRef = h.playerHurtable; m.raiseAlert(); } // 피격 인지와 같은 경로로 전원 교전
       return h.monsters.monsters.length;
     };
     T.measure = (sec) => new Promise((res) => {
