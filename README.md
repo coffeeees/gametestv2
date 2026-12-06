@@ -7,6 +7,8 @@ npm install
 npm run dev
 ```
 
+Windows: 처음 한 번 `git clone` 한 뒤로는 폴더의 **`play.bat` 을 더블클릭**하면 최신 코드 받기 → 패키지 설치 → 게임 실행 → 브라우저 열기를 자동으로 한다 (Git·Node.js 필요).
+
 | 조작 | 키 |
 |---|---|
 | 이동 | W A S D |
