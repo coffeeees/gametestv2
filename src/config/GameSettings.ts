@@ -97,6 +97,20 @@ export const KEYS = {
   zoomIn: 'PLUS',
   zoomOut: 'MINUS',
   zoomReset: 'ZERO',
+  // ---- 개발자 모드: 몬스터 (v0.0.3) ----
+  monsterCount1: 'ONE',
+  monsterCount10: 'TWO',
+  monsterCount30: 'THREE',
+  monsterCount50: 'FOUR',
+  monsterCount100: 'FIVE',
+  spawnMonster: 'SIX',
+  clearMonsters: 'SEVEN',
+  resetMonsters: 'EIGHT',
+  toggleAi: 'NINE',
+  toggleGodMode: 'G',
+  toggleDetectView: 'T',
+  toggleAttackView: 'Y',
+  togglePathView: 'U',
 } as const;
 
 /** 화면에 표시할 키 이름 */
@@ -105,6 +119,15 @@ export const KEY_LABELS: Partial<Record<keyof typeof KEYS, string>> = {
   zoomIn: '=',
   zoomOut: '-',
   zoomReset: '0',
+  monsterCount1: '1',
+  monsterCount10: '2',
+  monsterCount30: '3',
+  monsterCount50: '4',
+  monsterCount100: '5',
+  spawnMonster: '6',
+  clearMonsters: '7',
+  resetMonsters: '8',
+  toggleAi: '9',
 };
 
 /** 한 프레임 시간 상한 (ms). 탭 전환·일시정지 복귀 시 타이머가 한꺼번에 흐르지 않도록 한다. */

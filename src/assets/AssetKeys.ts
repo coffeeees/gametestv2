@@ -22,6 +22,9 @@ export const TextureKeys = {
   turretBase: 'tex_turret_base',
   turretBarrel: 'tex_turret_barrel',
   turretBroken: 'tex_turret_broken',
+  // v0.0.3
+  mutant: 'tex_mutant',
+  mutantDead: 'tex_mutant_dead',
 } as const;
 
 export const AnimKeys = {

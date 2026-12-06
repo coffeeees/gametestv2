@@ -132,6 +132,68 @@
       "fps": 30,
       "loop": false,
       "note": "근접 타격 지점"
+    },
+    {
+      "key": "monster_slash",
+      "id": "adapter/fan-slash",
+      "basedOn": "melee/sword-slash",
+      "options": {
+        "radius": 36,
+        "halfAngleDeg": 45,
+        "seed": 8,
+        "palette": [
+          "#2a0808",
+          "#5c0f12",
+          "#a51d1d",
+          "#e2401f",
+          "#ff8a2a",
+          "#ffd166",
+          "#fff3c4"
+        ],
+        "sparks": [
+          "#fff3c4",
+          "#ffd166",
+          "#ff8a2a",
+          "#c42a1a"
+        ]
+      },
+      "frames": [
+        0,
+        12
+      ],
+      "frameCount": 13,
+      "frameSize": [
+        104,
+        104
+      ],
+      "pivot": [
+        52,
+        52
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "변이체 공격 궤적. 판정과 같은 반경 36px·90° 부채꼴. 색은 claw-swipe 팔레트"
+    },
+    {
+      "key": "death_poof",
+      "id": "spawn/poof",
+      "options": {},
+      "frames": [
+        0,
+        35
+      ],
+      "frameCount": 36,
+      "frameSize": [
+        112,
+        92
+      ],
+      "pivot": [
+        56,
+        80
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "몬스터 사망 (1.2초 구간, 이후 옅은 잔여 연기 제외)"
     }
   ]
 }

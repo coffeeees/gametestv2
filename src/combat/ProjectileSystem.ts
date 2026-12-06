@@ -193,8 +193,17 @@ export class ProjectileSystem {
     this.compact();
   }
 
+  /**
+   * 장면 종료 정리. 이 시점에는 표시 목록이 스프라이트를 이미 파괴했을 수 있으므로
+   * 풀 반환(kill → releaseSprite)·연출 콜백 없이 상태만 비운다
+   */
   destroy(): void {
-    this.clear();
+    for (const p of this.items) {
+      p.alive = false;
+      p.sprite?.destroy();
+      p.sprite = null;
+    }
+    this.items.length = 0;
     for (const s of this.pool) s.destroy();
     this.pool.length = 0;
   }

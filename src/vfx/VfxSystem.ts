@@ -49,8 +49,9 @@ export class VfxSystem {
     for (const s of [...this.busy]) this.release(s);
   }
 
+  /** 장면 종료 정리. 표시 목록이 스프라이트를 먼저 파괴했을 수 있으므로 재생 중지(release) 없이 비운다 */
   destroy(): void {
-    this.stopAll();
+    this.busy.clear();
     for (const s of this.sprites) s.destroy();
     this.sprites.length = 0;
     this.free.length = 0;

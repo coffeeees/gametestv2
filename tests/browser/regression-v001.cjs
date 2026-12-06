@@ -15,6 +15,8 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const cam = s.cameras.main; const p = s.getPlayer();
     // 카메라 흔들림은 사격 시에만 발생하지만 영향 배제를 위해 끈다
     s.getTestHandles().camera.shakeEnabled = false;
+    // v0.0.3: 배회 몬스터가 이동·충돌 측정에 끼어들지 않도록 제거
+    s.getTestHandles().monsters.clear();
     window.__log = []; let cur = null;
     s.events.on('postupdate', () => {
       const k = s.inputCtl.keys;

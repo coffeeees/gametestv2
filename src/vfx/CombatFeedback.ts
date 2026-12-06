@@ -8,6 +8,7 @@ import { Projectile, ProjectileListener } from '../combat/ProjectileSystem';
 import { Player } from '../entities/Player';
 import { CameraController } from '../systems/CameraController';
 import { TurretFireEvent } from '../targets/TargetManager';
+import { MonsterFeedback, Mutant } from '../monsters/Mutant';
 import { Afterimages, Casings, DamageNumbers } from './SimpleEffects';
 import { VfxSystem } from './VfxSystem';
 
@@ -15,7 +16,7 @@ import { VfxSystem } from './VfxSystem';
  * 전투 이벤트 → 연출 (PixelFX VFX, 자체 효과, 합성 효과음, 화면 흔들림).
  * 게임 규칙은 여기서 바꾸지 않는다.
  */
-export class CombatFeedbackView implements CombatFeedback, ProjectileListener {
+export class CombatFeedbackView implements CombatFeedback, ProjectileListener, MonsterFeedback {
   readonly vfx: VfxSystem;
   readonly casings: Casings;
   readonly afterimages: Afterimages;
@@ -124,7 +125,7 @@ export class CombatFeedbackView implements CombatFeedback, ProjectileListener {
       const bodyY = h.target.feetY + (TARGETS.hurtbox.top + TARGETS.hurtbox.bottom) / 2;
       this.vfx.play('meleeHit', h.target.feetX, bodyY, Math.atan2(h.dirY, h.dirX), h.target.feetY + 1);
       this.showDamage(h.target, h.applied, false);
-      if (h.killed) this.sfx.play('destroyed');
+      if (h.killed && !(h.target instanceof Mutant)) this.sfx.play('destroyed');
     }
     if (hits.length > 0) {
       this.sfx.play('meleeHit');
@@ -142,17 +143,42 @@ export class CombatFeedbackView implements CombatFeedback, ProjectileListener {
   onHitTarget(p: Projectile, target: Hurtable, x: number, y: number, applied: number, killed: boolean): void {
     this.vfx.play('impactHit', x, y - PROJECTILE.height, p.angle, Math.max(y, target.feetY) + 1);
     if (target.faction === 'player') {
-      if (applied > 0) {
-        this.player.flashHurt(HIT_FLASH.playerDurationSec);
-        this.sfx.play('playerHurt');
-        this.camera.shake(SHAKE.playerHit.amplitude, SHAKE.playerHit.durationSec);
-        this.showDamage(target, applied, true);
-      }
+      if (applied > 0) this.playerHurt(target, applied);
       return;
     }
     this.sfx.play('hit');
     this.showDamage(target, applied, false);
-    if (killed) this.sfx.play('destroyed');
+    // 몬스터 사망 연출은 monsterDeath 에서 한 번만
+    if (killed && !(target instanceof Mutant)) this.sfx.play('destroyed');
+  }
+
+  // ---------------------------------------------------------------- 몬스터
+
+  monsterWindup(_m: Mutant): void {
+    this.sfx.play('monsterWindup');
+  }
+
+  monsterStrike(m: Mutant, _hit: boolean, applied: number): void {
+    // 궤적은 예고 부채꼴과 같은 위치(발, 바닥 높이)·방향·반경
+    this.vfx.play('monsterSlash', m.feetX, m.feetY, m.attackAngle, m.sprite.depth + 0.5);
+    this.sfx.play('monsterSwipe');
+    if (applied > 0) {
+      const p = this.player.sprite;
+      this.vfx.play('meleeHit', p.x, p.y - 20, m.attackAngle, p.depth + 1);
+      this.playerHurt({ feetX: p.x, feetY: p.y }, applied);
+    }
+  }
+
+  monsterDeath(m: Mutant): void {
+    this.vfx.play('deathPoof', m.feetX, m.feetY, 0, m.feetY + 1);
+    this.sfx.play('monsterDeath');
+  }
+
+  private playerHurt(at: { feetX: number; feetY: number }, applied: number): void {
+    this.player.flashHurt(HIT_FLASH.playerDurationSec);
+    this.sfx.play('playerHurt');
+    this.camera.shake(SHAKE.playerHit.amplitude, SHAKE.playerHit.durationSec);
+    this.numbers.show(at.feetX, at.feetY - 46, String(Math.round(applied)), DAMAGE_NUMBER.playerColor);
   }
 
   onTurretFire(_e: TurretFireEvent): void {

@@ -23,6 +23,7 @@ import {
   drawTurretBarrel,
   drawTurretBase,
 } from './placeholders/drawCombat';
+import { drawMutantDead, drawMutantFrame, MUTANT_FRAME } from './placeholders/drawMonster';
 
 /**
  * 코드로 임시 도트 텍스처를 생성한다.
@@ -52,6 +53,21 @@ export class PlaceholderAssetFactory {
     this.single(TextureKeys.turretBase, 32, 40, (p) => drawTurretBase(p, false));
     this.single(TextureKeys.turretBroken, 32, 40, (p) => drawTurretBase(p, true));
     this.single(TextureKeys.turretBarrel, 16, 6, drawTurretBarrel);
+    // v0.0.3 몬스터
+    this.createMutantSheet();
+    this.single(TextureKeys.mutantDead, MUTANT_FRAME.width, MUTANT_FRAME.height, drawMutantDead);
+  }
+
+  private createMutantSheet(): void {
+    const { width: fw, height: fh, frames } = MUTANT_FRAME;
+    const tex = this.canvas(TextureKeys.mutant, fw * frames, fh);
+    const p = new PixelPainter(tex.getContext());
+    for (let i = 0; i < frames; i++) {
+      p.setOrigin(i * fw, 0);
+      drawMutantFrame(p, i);
+    }
+    tex.refresh();
+    for (let i = 0; i < frames; i++) tex.add(i, 0, i * fw, 0, fw, fh);
   }
 
   private canvas(key: string, w: number, h: number): Phaser.Textures.CanvasTexture {

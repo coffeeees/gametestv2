@@ -44,6 +44,9 @@ export class DebugOverlay {
       `투사체     플레이어 ${s.projectiles}  표적 ${s.enemyProjectiles}`,
       `이펙트     PixelFX ${s.vfxSprites}  탄피 ${s.casings}  잔상 ${s.afterimages}  숫자 ${s.damageNumbers}`,
       `표적       ${s.targetsAlive}/${s.targetsTotal}`,
+      `몬스터     ${s.monstersAlive} (개체 ${s.monstersTotal}, 배치 ${d.monsterCount})  AI ${onOff(d.aiEnabled)}  무적 ${onOff(d.godMode)}`,
+      `AI 상태    ${s.monsterStates}`,
+      `AI 비용    갱신 ${s.monsterMs.toFixed(2)}ms  경로 ${s.pathMs.toFixed(2)}ms  대기열 ${s.pathQueue}`,
       `줌         x${s.zoom.toFixed(3)}${zoomNote}   화면 ${s.viewWidth}×${s.viewHeight}`,
       `오브젝트   ${s.displayObjects}  충돌체 ${s.colliders}`,
       `히트박스 ${onOff(d.hitboxVisible)}  VFX ${onOff(d.vfxEnabled)}  흔들림 ${onOff(d.shakeEnabled)}  무한SP ${onOff(d.infiniteStamina)}`,
@@ -51,6 +54,8 @@ export class DebugOverlay {
       `[${k('toggleOverlay')}] 패널  [${k('toggleHitbox')}] 히트박스  [${k('toggleVfx')}] VFX  [${k('toggleShake')}] 흔들림`,
       `[${k('toggleInfiniteStamina')}] 무한SP  [${k('resetPlayer')}] HP/SP 초기화  [${k('resetTargets')}] 표적 초기화`,
       `[${k('restartScene')}] 장면 재시작  [${k('zoomOut')}/${k('zoomIn')}/휠] 줌  [${k('zoomReset')}] 줌 초기화`,
+      `[1~5] 몬스터 1/10/30/50/100  [${k('spawnMonster')}] 커서에 생성  [${k('clearMonsters')}] 전체 제거  [${k('resetMonsters')}] 몬스터 초기화`,
+      `[${k('toggleAi')}] AI  [${k('toggleGodMode')}] 무적  [${k('toggleDetectView')}] 탐지 ${onOff(d.showDetect)}  [${k('toggleAttackView')}] 공격 ${onOff(d.showAttackRange)}  [${k('togglePathView')}] 경로 ${onOff(d.showPaths)}`,
     ]);
   }
 }

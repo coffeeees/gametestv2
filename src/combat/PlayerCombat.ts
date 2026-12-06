@@ -246,7 +246,9 @@ export class PlayerCombat {
     const steps = this.physicsSteps;
     const expected = (DASH.distance / DASH.durationSec) * steps * (1 / world.fps);
 
-    if (this.dashTravelled >= DASH.distance) {
+    // 스텝 이동량 누적의 부동소수점 오차(예: 12 × 6.6667 = 79.99999)로 거리 도달이 한 프레임 늦어지면
+    // 그 프레임에 무적 상한(0.2초)이 먼저 풀려 "대시 중인데 피격 가능" 한 프레임이 생긴다 → 미세 허용오차
+    if (this.dashTravelled >= DASH.distance - 1e-3) {
       // 마지막 스텝의 초과분을 대시 경로를 따라 되돌린다 (지나온 길이므로 충돌 없음)
       const over = this.dashTravelled - DASH.distance;
       if (over > 0) this.player.body.reset(sprite.x - this.dashDirX * over, sprite.y - this.dashDirY * over);

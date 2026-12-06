@@ -6,7 +6,7 @@ async function openGame(url, viewport = { width: 1280, height: 720 }) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport });
   const errors = [];
-  page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+  page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message} ${(e.stack || '').split('\n').slice(1, 6).join(' ')}`));
   page.on('console', (m) => {
     // ReadPixels 경고는 Playwright 스크린샷 때문에 생기는 드라이버 메시지
     if ((m.type() === 'error' || m.type() === 'warning') && !m.text().includes('ReadPixels')) errors.push(`[${m.type()}] ${m.text()}`);

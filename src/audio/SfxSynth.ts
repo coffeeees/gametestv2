@@ -3,7 +3,8 @@ import { AUDIO } from '../config/FeedbackSettings';
 
 export type SfxName =
   | 'shot' | 'dryFire' | 'reloadStart' | 'reloadDone' | 'reloadCancel'
-  | 'hit' | 'wallHit' | 'melee' | 'meleeHit' | 'dash' | 'playerHurt' | 'destroyed' | 'enemyShot';
+  | 'hit' | 'wallHit' | 'melee' | 'meleeHit' | 'dash' | 'playerHurt' | 'destroyed' | 'enemyShot'
+  | 'monsterWindup' | 'monsterSwipe' | 'monsterDeath';
 
 /**
  * 간단한 합성 효과음 (WebAudio). 외부 음원 파일을 쓰지 않으므로 사용 권한 문제가 없다.
@@ -91,6 +92,18 @@ export class SfxSynth {
         break;
       case 'playerHurt':
         this.tone(t, 'square', 240, 110, 0.16, 0.35);
+        break;
+      case 'monsterWindup':
+        // 낮게 으르렁거리는 예고음
+        this.tone(t, 'sawtooth', 110, 150, 0.22, 0.18);
+        this.noiseBurst(t, 0.2, 'lowpass', 500, 1, 0.15);
+        break;
+      case 'monsterSwipe':
+        this.noiseSweep(t, 0.14, 1600, 400, 0.45);
+        break;
+      case 'monsterDeath':
+        this.tone(t, 'sawtooth', 180, 60, 0.3, 0.25);
+        this.noiseBurst(t + 0.05, 0.3, 'lowpass', 700, 0.8, 0.5);
         break;
       case 'destroyed':
         this.noiseBurst(t, 0.35, 'lowpass', 900, 0.8, 0.8);

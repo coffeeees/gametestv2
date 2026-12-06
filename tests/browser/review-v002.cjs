@@ -17,6 +17,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
       T.s().resetPlayer();
       T.s().resetTargets();
       T.h().camera.shakeEnabled = false;
+      T.h().monsters.clear(); // v0.0.3: 몬스터 간섭 배제
     };
     /** 정적 표적을 발 위치 (x,y) 로 옮긴다 (테스트 전용) */
     T.moveTarget = (t, x, y) => {
@@ -99,6 +100,11 @@ const URL = process.argv[2] || 'http://localhost:5173/';
       if (window.__dhook) s.events.off('postupdate', window.__dhook);
       window.__dhook = () => window.__dlog.push({ dt: window.__game.loop.delta / 1000, inv: h.stats.invulnerable, dashing: h.combat.dashing });
       s.events.on('postupdate', window.__dhook);
+      // 물리 시간 기준 무적 시간: 무적인 상태로 시작한 물리 스텝 수 (렌더 프레임 하나에 스텝이 2번 돌 수 있어 렌더 dt 합은 흔들린다)
+      window.__invSteps = 0;
+      if (window.__shook) s.physics.world.off('worldstep', window.__shook);
+      window.__shook = () => { if (h.stats.invulnerable) window.__invSteps++; };
+      s.physics.world.on('worldstep', window.__shook);
     });
     for (const k of keys) await page.keyboard.down(k);
     await page.waitForTimeout(40);
@@ -108,13 +114,15 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return ev(() => {
       T.s().events.off('postupdate', window.__dhook);
       window.__dhook = null;
+      T.s().physics.world.off('worldstep', window.__shook);
+      window.__shook = null;
       const log = window.__dlog;
       let inv = 0, frames = 0, started = false;
       for (const f of log) {
         if (f.inv) { started = true; inv += f.dt; frames++; } else if (started) break;
       }
       const c = T.h().combat;
-      return { invSec: inv, invFrames: frames, early: c.lastDashEndedEarly, dist: c.lastDashDistance, x: T.h().player.sprite.x, y: T.h().player.sprite.y };
+      return { invSec: inv, invFrames: frames, invPhysSec: window.__invSteps / T.s().physics.world.fps, early: c.lastDashEndedEarly, dist: c.lastDashDistance, x: T.h().player.sprite.x, y: T.h().player.sprite.y };
     });
   };
   const r2 = await dashRun(2006, 1040, ['d', 's']);
@@ -150,7 +158,8 @@ const URL = process.argv[2] || 'http://localhost:5173/';
   });
   for (const keys of [['d', 's'], ['d'], ['a', 'w']]) {
     const r = await dashRun(open.x, open.y, keys);
-    C.check(`열린 곳 대시 (${keys.join('+')}): 80px, 조기 종료 없음, 무적 약 0.2초`, Math.abs(r.dist - 80) < 1e-6 && !r.early && r.invSec <= 0.2 + 1e-6 && r.invSec >= 0.18, JSON.stringify(r));
+    C.check(`열린 곳 대시 (${keys.join('+')}): 80px, 조기 종료 없음, 무적 약 0.2초`, Math.abs(r.dist - 80) < 1e-6 && !r.early && r.invSec <= 0.2 + 1e-6 && r.invPhysSec >= 0.18 && r.invPhysSec <= 0.2 + 1 / 60 + 1e-6, JSON.stringify(r));
+    // invPhysSec: 렌더 프레임 하나에 물리 스텝이 2번 돈 경우, 대시 종료는 그 프레임 lateUpdate 에서 판정되므로 무적 스텝이 1개 더 셀 수 있다 (+1스텝 허용)
   }
   // 벽을 따라 평행하게 미끄러지는 대시는 (벽 쪽 성분이 없으므로) 막힘 아님
   const r2c = await dashRun(2006, 1040, ['s']);

@@ -13,6 +13,8 @@ export class PlayerStats {
   invulnerable = false;
   /** 개발자 옵션: SP 소모 없음 */
   infiniteStamina = false;
+  /** 개발자 옵션: 피해 무시 (대시 무적과 독립. 피격 판정은 그대로 일어나고 피해만 0) */
+  godMode = false;
 
   private time = 0;
   private lastSpendAt = -Infinity;
@@ -54,7 +56,7 @@ export class PlayerStats {
 
   /** 피해 적용. 무적/실패 상태면 0 */
   damage(amount: number): number {
-    if (this.invulnerable || this.dead || amount <= 0) return 0;
+    if (this.invulnerable || this.godMode || this.dead || amount <= 0) return 0;
     const applied = Math.min(this.hp, amount);
     this.hp -= applied;
     return applied;

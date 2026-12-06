@@ -16,7 +16,7 @@ export interface VfxSpec {
   tint: number;
 }
 
-export const VFX: Record<'muzzle' | 'tracer' | 'impactWall' | 'impactHit' | 'meleeSlash' | 'meleeHit', VfxSpec> = {
+export const VFX: Record<'muzzle' | 'tracer' | 'impactWall' | 'impactHit' | 'meleeSlash' | 'meleeHit' | 'monsterSlash' | 'deathPoof', VfxSpec> = {
   // 총구 화염: 이펙트 원점은 바닥, 총구는 바닥에서 height(26)px 위 → (44, 66-26)
   muzzle: { file: 'muzzle', scale: 0.6, speed: 1, alpha: 1, pivot: { x: 44, y: 40 }, tint: 0xffffff },
   tracer: { file: 'tracer', scale: 0.6, speed: 1, alpha: 1, tint: 0xffffff },
@@ -28,6 +28,9 @@ export const VFX: Record<'muzzle' | 'tracer' | 'impactWall' | 'impactHit' | 'mel
   meleeSlash: { file: 'melee_slash', scale: 1, speed: 1, alpha: 0.95, tint: 0xffffff },
   // 근접 타격 지점: 원점(64,72)에서 height(22)px 위
   meleeHit: { file: 'melee_hit', scale: 0.45, speed: 1.3, alpha: 1, pivot: { x: 64, y: 50 }, tint: 0xffffff },
+  // v0.0.3 몬스터: 공격 궤적(판정 부채꼴과 같은 반경 36px·90°, 바닥 높이에 그림), 사망
+  monsterSlash: { file: 'monster_slash', scale: 1, speed: 1, alpha: 0.95, tint: 0xffffff },
+  deathPoof: { file: 'death_poof', scale: 0.6, speed: 1.2, alpha: 0.9, tint: 0xffffff },
 };
 
 export const VFX_LIMITS = {

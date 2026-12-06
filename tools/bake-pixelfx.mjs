@@ -29,6 +29,18 @@ const EFFECTS = [
   { key: "impact_hit", id: "impacts/hit-spark", note: "표적 피격 (총알)" },
   { key: "melee_slash", adapter: "fan-slash", basedOn: "melee/sword-slash", frames: [0, 12], note: "근접 궤적. sword-slash 레시피를 탑뷰 90° 부채꼴(반경 40px)로 변형한 어댑터" },
   { key: "melee_hit", id: "impacts/blunt-hit", frames: [0, 20], note: "근접 타격 지점" },
+  // v0.0.3 몬스터
+  {
+    key: "monster_slash", adapter: "fan-slash", basedOn: "melee/sword-slash", frames: [0, 12],
+    // 색상은 melee/claw-swipe 의 팔레트·불꽃색 (claw-swipe 자체는 옆시점 세 줄 할퀴기라 탑뷰 판정 부채꼴과 맞지 않음)
+    options: {
+      radius: 36, halfAngleDeg: 45, seed: 8,
+      palette: ["#2a0808", "#5c0f12", "#a51d1d", "#e2401f", "#ff8a2a", "#ffd166", "#fff3c4"],
+      sparks: ["#fff3c4", "#ffd166", "#ff8a2a", "#c42a1a"],
+    },
+    note: "변이체 공격 궤적. 판정과 같은 반경 36px·90° 부채꼴. 색은 claw-swipe 팔레트",
+  },
+  { key: "death_poof", id: "spawn/poof", frames: [0, 35], note: "몬스터 사망 (1.2초 구간, 이후 옅은 잔여 연기 제외)" },
 ];
 
 /** tools/pixelfx-adapters/<name>.mjs 의 make(core) 로 이펙트 모듈을 만든다 */

@@ -80,7 +80,7 @@ export class Hud {
     if (h.paused) {
       this.overlayText.setText(`일시정지\n\n[${label('pause')}] 계속하기`);
     } else if (h.failed) {
-      this.overlayText.setText(`테스트 실패 (HP 0)\n\n[${label('resetPlayer')}] HP/SP 초기화 후 계속`);
+      this.overlayText.setText(`테스트 실패 (HP 0)\n\n[${label('resetPlayer')}] 재시작 (플레이어·몬스터·표적·투사체 초기화)`);
     }
   }
 

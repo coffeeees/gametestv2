@@ -1,4 +1,5 @@
 import { FEEDBACK_DEFAULTS } from '../config/FeedbackSettings';
+import { MONSTER_SPAWN } from '../config/MonsterSettings';
 
 /**
  * 개발자 모드 상태와 디버그 수치. GameScene 이 갱신하고 UIScene 이 읽는다.
@@ -37,6 +38,14 @@ export interface DebugStats {
   damageNumbers: number;
   targetsAlive: number;
   targetsTotal: number;
+  // v0.0.3
+  monstersAlive: number;
+  monstersTotal: number;
+  /** 상태별 개수 요약 */
+  monsterStates: string;
+  pathQueue: number;
+  pathMs: number;
+  monsterMs: number;
 }
 
 export class DebugState {
@@ -46,12 +55,22 @@ export class DebugState {
   vfxEnabled: boolean = FEEDBACK_DEFAULTS.vfxEnabled;
   shakeEnabled: boolean = FEEDBACK_DEFAULTS.shakeEnabled;
   infiniteStamina = false;
+  // ---- v0.0.3 몬스터 (설정값은 장면 재시작 후에도 유지)
+  aiEnabled = true;
+  /** 플레이어 무적 모드 (대시 무적과 독립) */
+  godMode = false;
+  showDetect = false;
+  showAttackRange = false;
+  showPaths = false;
+  /** 장면 시작·몬스터 초기화 시 배치할 수 */
+  monsterCount: number = MONSTER_SPAWN.defaultCount;
   readonly stats: DebugStats = {
     fps: 0, playerX: 0, playerY: 0, tileX: 0, tileY: 0, speed: 0, measuredSpeed: 0, moveX: 0, moveY: 0,
     aimDeg: 0, facing: '', zoom: 1, requestedZoom: 1, minZoom: 0, viewWidth: 0, viewHeight: 0,
     displayObjects: 0, colliders: 0,
     moveState: '', invulnerable: false, meleeCooldown: 0, fireCooldown: 0, projectiles: 0, enemyProjectiles: 0,
     vfxSprites: 0, casings: 0, afterimages: 0, damageNumbers: 0, targetsAlive: 0, targetsTotal: 0,
+    monstersAlive: 0, monstersTotal: 0, monsterStates: '', pathQueue: 0, pathMs: 0, monsterMs: 0,
   };
 
   constructor(devMode: boolean, overlayVisible: boolean, hitboxVisible: boolean) {

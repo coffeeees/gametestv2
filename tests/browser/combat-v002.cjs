@@ -49,6 +49,7 @@ const near = (a, b, eps) => Math.abs(a - b) <= eps;
       const h = T.h();
       h.camera.shakeEnabled = false;
       h.camera.stopShake();
+      h.monsters.clear(); // v0.0.3: 배회 몬스터가 전투 측정에 끼어들지 않도록 제거
     };
     T.target = (kind) => T.h().targets.targets.find((t) => t.kind === kind);
     T.pos = () => { const p = T.h().player.sprite; return { x: p.x, y: p.y }; };
@@ -469,13 +470,13 @@ const near = (a, b, eps) => Math.abs(a - b) <= eps;
       const s = T.s(); const h = T.h();
       const ph = h.hurtables.find((x) => x.faction === 'player');
       const seen = [];
-      const f = () => seen.push([h.combat.dashing, ph.isHittable(), h.stats.invulnerable]);
+      const f = () => seen.push([h.combat.dashing, ph.isHittable(), h.stats.invulnerable, +h.combat.dashElapsed.toFixed(4), +h.combat.dashTravelled.toFixed(1), window.__game.loop.delta.toFixed(1)]);
       s.events.on('postupdate', f);
       h.input.keys.dash._justDown = true;
       setTimeout(() => { s.events.off('postupdate', f); res(seen); }, 450);
     }));
     const dashingFrames = dashInv.filter(([d]) => d);
-    C.check('실제 대시 동안 무적(피격 불가), 종료 후 피격 가능', dashingFrames.length > 0 && dashingFrames.every(([, hit]) => !hit) && dashInv[dashInv.length - 1][1] === true, `대시 ${dashingFrames.length}프레임`);
+    C.check('실제 대시 동안 무적(피격 불가), 종료 후 피격 가능', dashingFrames.length > 0 && dashingFrames.every(([, hit]) => !hit) && dashInv[dashInv.length - 1][1] === true, `대시 ${dashingFrames.length}프레임, 대시 중 피격 가능 프레임 ${JSON.stringify(dashingFrames.filter((x) => x[1]))}`);
   }
 
   // ================================================================ 근접
@@ -678,9 +679,13 @@ const near = (a, b, eps) => Math.abs(a - b) <= eps;
   const fail = await ev(() => ({ hp: T.h().stats.hp, dead: T.h().stats.dead, vx: T.h().player.body.velocity.x, state: T.h().combat.moveState, hud: window.__game.registry.get('hudState').failed }));
   evs = await take();
   C.check('HP 0 → 테스트 실패 상태 (이동·행동 정지, HUD 표시)', fail.dead && fail.vx === 0 && fail.state === 'failed' && fail.hud && !evs.some((e) => ['fire', 'dashStart', 'melee'].includes(e.name)), JSON.stringify(fail));
-  await tap(page, 'F7'); await page.waitForTimeout(100);
+  // v0.0.3: 실패 상태 F7 = 전체 장면 재시작 (몬스터 포함 초기화)
+  await tap(page, 'F7');
+  await page.waitForFunction(() => window.__game.scene.isActive('GameScene') && T.h().stats.hp === 100);
+  await page.waitForTimeout(100);
   const rec = await ev(() => ({ hp: T.h().stats.hp, sp: T.h().stats.sp, ammo: T.h().pistol.ammo, dead: T.h().stats.dead, hud: window.__game.registry.get('hudState').failed }));
   C.check('F7 (개발자 모드 아님) 로 실패 상태 복구', !rec.dead && rec.hp === 100 && rec.sp === 100 && rec.ammo === 12 && !rec.hud, JSON.stringify(rec));
+  await ev(() => { T.instrument(); T.resetAll(); });
 
   // ================================================================ 누적(누수) 검사
   const counts = () => ev(() => {
@@ -688,7 +693,9 @@ const near = (a, b, eps) => Math.abs(a - b) <= eps;
     const ui = g.scene.getScene('UIScene');
     const ln = (ee) => ee.eventNames().reduce((n, k) => n + ee.listenerCount(k), 0);
     return {
-      children: s.children.length, uiChildren: ui.children.length,
+      // 연출 풀(잔상·탄피·숫자·PixelFX·투사체)은 상한까지 필요 시 생성되므로 프레임 타이밍에 따라 크기가 다를 수 있다 → 제외하고 비교
+      children: s.children.length - h.feedback.afterimages.pool.items.length - h.feedback.casings.pool.items.length - h.feedback.numbers.pool.items.length - h.feedback.vfx.totalSprites - h.projectiles.spriteCount,
+      uiChildren: ui.children.length,
       projSprites: h.projectiles.spriteCount, vfxSprites: h.feedback.vfx.totalSprites,
       projActive: h.projectiles.count(), vfxActive: h.feedback.vfx.activeCount,
       gameEvents: ln(g.events), sceneEvents: ln(s.events), inputEvents: ln(s.input), worldEvents: ln(s.physics.world),

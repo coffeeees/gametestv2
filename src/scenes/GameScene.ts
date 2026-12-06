@@ -17,6 +17,9 @@ import { PlayerStats } from '../combat/PlayerStats';
 import { Projectile, ProjectileLook, ProjectileSystem } from '../combat/ProjectileSystem';
 import { StaticObstacles } from '../combat/StaticObstacles';
 import { TargetManager } from '../targets/TargetManager';
+import { NavGrid } from '../ai/NavGrid';
+import { PathService } from '../ai/PathService';
+import { MonsterManager } from '../monsters/MonsterManager';
 import { CombatFeedbackView } from '../vfx/CombatFeedback';
 import { getPixelFxMeta, vfxAnimKey, vfxTextureKey } from '../vfx/VfxAssets';
 import { TextureKeys } from '../assets/AssetKeys';
@@ -49,7 +52,12 @@ export class GameScene extends Phaser.Scene {
   private targets!: TargetManager;
   private feedback!: CombatFeedbackView;
   private hurtables: Hurtable[] = [];
+  private playerHurtable!: PlayerHurtable;
   private obstacles!: StaticObstacles;
+  private nav!: NavGrid;
+  private paths!: PathService;
+  private monsters!: MonsterManager;
+  private hurtablesVersion = -1;
   private colliderCount = 0;
   private readonly aimPoint = new Phaser.Math.Vector2();
   private readonly lastPos = new Phaser.Math.Vector2();
@@ -63,6 +71,7 @@ export class GameScene extends Phaser.Scene {
     this.debug = this.registry.get(DEBUG_STATE_REGISTRY_KEY) as DebugState;
     this.hud = this.registry.get(HUD_STATE_REGISTRY_KEY) as HudState;
     this.hurtables = [];
+    this.hurtablesVersion = -1;
     this.measuredSpeed = 0;
 
     // ---- 월드
@@ -90,6 +99,7 @@ export class GameScene extends Phaser.Scene {
     // ---- 전투
     this.stats = new PlayerStats();
     this.stats.infiniteStamina = this.debug.infiniteStamina;
+    this.stats.godMode = this.debug.godMode;
     this.pistol = new Pistol();
     this.feedback = new CombatFeedbackView(this, this.player, this.cameraCtl);
     this.feedback.setVfxEnabled(this.debug.vfxEnabled);
@@ -101,7 +111,27 @@ export class GameScene extends Phaser.Scene {
       this.physics.add.collider(z, this.targets.staticColliders);
       this.physics.add.collider(this.player.sprite, z);
     }
-    this.hurtables = [new PlayerHurtable(this.player, this.stats), ...this.targets.targets];
+    this.playerHurtable = new PlayerHurtable(this.player, this.stats);
+
+    // ---- 몬스터 (v0.0.3): 길찾기 격자는 지형 장애물 + 정적 표적 발판
+    const targetRects: Rect[] = this.targets.staticColliders.getChildren().map((c) => {
+      const b = (c as Phaser.GameObjects.Zone).body as Phaser.Physics.Arcade.StaticBody;
+      return { x: b.x, y: b.y, width: b.width, height: b.height };
+    });
+    this.nav = new NavGrid(MAP.tileSize, map.width, map.height, [...obstacleRects, ...targetRects], obstacles);
+    this.paths = new PathService(this.nav);
+    this.monsters = new MonsterManager(
+      this, this.nav, this.paths, obstacles, this.feedback,
+      {
+        world: world.colliders,
+        staticTargets: this.targets.staticColliders,
+        movable: this.targets.movableColliders,
+        player: this.player.sprite,
+      },
+      () => this.targets.targets.map((t) => ({ x: t.feetX, y: t.feetY })),
+    );
+    this.monsters.reset(this.debug.monsterCount, this.player.sprite.x, this.player.sprite.y);
+    this.syncHurtables();
     this.combat = new PlayerCombat(
       this, this.player, this.stats, this.pistol, this.inputCtl, this.projectiles, obstacles,
       () => this.hurtables, this.feedback,
@@ -124,6 +154,7 @@ export class GameScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.events.off(Phaser.Scenes.Events.PRE_UPDATE, this.beforePhysics, this);
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.lateUpdate, this);
+      this.monsters.destroy();
       this.projectiles.destroy();
       this.feedback.destroy();
     });
@@ -149,8 +180,15 @@ export class GameScene extends Phaser.Scene {
     this.cameraCtl.screenToWorld(pointer.x, pointer.y, this.aimPoint);
     if (!this.stats.dead) this.player.aimAt(this.aimPoint.x, this.aimPoint.y);
 
+    this.syncHurtables();
     this.combat.afterPhysics(dt);
     this.targets.update(dt, sprite.x, sprite.y, !this.stats.dead);
+    const d = this.debug;
+    this.monsters.update(
+      { dt, player: this.playerHurtable, playerAlive: !this.stats.dead, aiEnabled: d.aiEnabled },
+      d.devMode ? { showDetect: d.showDetect, showAttack: d.showAttackRange, showPaths: d.showPaths } : null,
+    );
+    this.syncHurtables();
     this.projectiles.update(dt, this.hurtables);
 
     this.player.updateTimers(dt);
@@ -176,6 +214,17 @@ export class GameScene extends Phaser.Scene {
     });
     this.writeStats();
     this.writeHud();
+  }
+
+  /**
+   * 피격 대상 목록 = 플레이어 + 표적 + 살아 있는 몬스터. 몬스터 구성이 바뀐 경우에만 다시 만든다.
+   * 같은 배열 객체를 유지한다 (전투·투사체·테스트가 참조)
+   */
+  private syncHurtables(): void {
+    if (this.hurtablesVersion === this.monsters.version) return;
+    this.hurtablesVersion = this.monsters.version;
+    this.hurtables.length = 0;
+    this.hurtables.push(this.playerHurtable, ...this.targets.targets, ...this.monsters.hurtables());
   }
 
   private projectileLook(p: Projectile): ProjectileLook {
@@ -208,8 +257,14 @@ export class GameScene extends Phaser.Scene {
       if (!d.devMode) this.cameraCtl.resetZoom();
       this.hitboxView.setEnabled(d.showHitbox);
     }
-    // 테스트 실패 상태 복구는 개발자 모드가 꺼져 있어도 허용
-    if (input.justPressed('resetPlayer') && (d.devMode || this.stats.dead)) this.resetPlayer();
+    // 테스트 실패(HP 0) 상태: 개발자 모드와 무관하게 F7 = 전체 재시작 (플레이어·몬스터·표적·투사체·연출·타이머)
+    if (input.justPressed('resetPlayer')) {
+      if (this.stats.dead) {
+        this.scene.restart();
+        return;
+      }
+      if (d.devMode) this.resetPlayer();
+    }
 
     const dev = d.devMode;
     if (input.justPressed('toggleOverlay') && dev) d.overlayVisible = !d.overlayVisible;
@@ -238,6 +293,36 @@ export class GameScene extends Phaser.Scene {
     if (input.justPressed('zoomIn') && dev) this.cameraCtl.zoomIn();
     if (input.justPressed('zoomOut') && dev) this.cameraCtl.zoomOut();
     if (input.justPressed('zoomReset') && dev) this.cameraCtl.resetZoom();
+
+    // ---- 몬스터 (v0.0.3)
+    if (!dev) return;
+    const counts: Array<[Parameters<InputController['justPressed']>[0], number]> = [
+      ['monsterCount1', 1], ['monsterCount10', 10], ['monsterCount30', 30], ['monsterCount50', 50], ['monsterCount100', 100],
+    ];
+    for (const [key, n] of counts) {
+      if (input.justPressed(key)) {
+        d.monsterCount = n;
+        this.resetMonsters();
+      }
+    }
+    const ps = this.player.sprite;
+    if (input.justPressed('spawnMonster')) this.monsters.spawnNear(this.aimPoint.x, this.aimPoint.y, ps.x, ps.y);
+    if (input.justPressed('clearMonsters')) this.monsters.clear();
+    if (input.justPressed('resetMonsters')) this.resetMonsters();
+    if (input.justPressed('toggleAi')) d.aiEnabled = !d.aiEnabled;
+    if (input.justPressed('toggleGodMode')) {
+      d.godMode = !d.godMode;
+      this.stats.godMode = d.godMode;
+    }
+    if (input.justPressed('toggleDetectView')) d.showDetect = !d.showDetect;
+    if (input.justPressed('toggleAttackView')) d.showAttackRange = !d.showAttackRange;
+    if (input.justPressed('togglePathView')) d.showPaths = !d.showPaths;
+  }
+
+  /** 몬스터 전체 제거 후 선택 수량으로 재배치 */
+  resetMonsters(): void {
+    const ps = this.player.sprite;
+    this.monsters.reset(this.debug.monsterCount, ps.x, ps.y);
   }
 
   /** HP/SP·탄창·쿨타임 초기화 (테스트 실패 복구 포함) */
@@ -292,6 +377,13 @@ export class GameScene extends Phaser.Scene {
     s.damageNumbers = this.feedback.numbers.active;
     s.targetsAlive = this.targets.aliveCount;
     s.targetsTotal = this.targets.targets.length;
+    s.monstersAlive = this.monsters.aliveCount;
+    s.monstersTotal = this.monsters.monsters.length;
+    const c = this.monsters.stateCounts();
+    s.monsterStates = `대기 ${c.idle} 배회 ${c.wander} 추적 ${c.chase} 준비 ${c.windup} 후딜 ${c.recover} 경직 ${c.stagger} 사망 ${c.dead}`;
+    s.pathQueue = this.paths.pending;
+    s.pathMs = this.paths.lastFrameMs;
+    s.monsterMs = this.monsters.lastUpdateMs;
   }
 
   private writeHud(): void {
@@ -326,6 +418,11 @@ export class GameScene extends Phaser.Scene {
       input: this.inputCtl,
       obstacles: this.obstacles,
       hurtables: this.hurtables,
+      playerHurtable: this.playerHurtable,
+      monsters: this.monsters,
+      nav: this.nav,
+      paths: this.paths,
+      debug: this.debug,
       keys: KEYS,
     };
   }
