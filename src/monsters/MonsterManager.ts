@@ -50,6 +50,10 @@ export class MonsterManager {
   totalSpawned = 0;
   totalRemoved = 0;
   private lastAlive = 0;
+  /** 사망 드롭 이벤트 (v0.0.4). 개체당 정확히 한 번, 사망한 프레임의 몬스터 갱신 중 호출 */
+  onDeath: ((m: Mutant) => void) | null = null;
+  /** 발행한 드롭 이벤트 수 (검증용) */
+  deathEvents = 0;
   /** 마지막 갱신의 플레이어 (새로 생성한 개체가 첫 갱신 전에 피격돼도 피격 인지 위치를 기록할 수 있게) */
   private lastPlayer: Hurtable | null = null;
   private readonly overlay: Phaser.GameObjects.Graphics;
@@ -202,6 +206,12 @@ export class MonsterManager {
       const wasAlive = m.alive;
       m.update(full, this.sepX[i] ?? 0, this.sepY[i] ?? 0, this.pushX[i] ?? 0, this.pushY[i] ?? 0);
       if (wasAlive !== m.alive) changed = true;
+      // 사망 드롭: 사망 처리(1회)를 확인한 뒤 개체 플래그로 한 번만 발행 (사망 연출·제거 타이밍은 그대로)
+      if (!m.alive && !m.lootDropped) {
+        m.lootDropped = true;
+        this.deathEvents++;
+        this.onDeath?.(m);
+      }
     }
     // 사망 연출이 끝난 개체 제거
     for (let i = this.monsters.length - 1; i >= 0; i--) {
@@ -305,18 +315,21 @@ export class MonsterManager {
     const col = MONSTER_FX.telegraphColor;
     const [a0, a1] = MONSTER_FX.telegraphFillAlpha;
     for (const m of this.monsters) {
-      // 공격 예고: 실제 판정과 같은 부채꼴 (발 위치, 고정 방향, 반경 = 공격 사거리)
+      // 공격 예고: 실제 판정과 같은 부채꼴 (준비 시작 시 고정한 원점·방향, 반경 = 공격 사거리).
+      // 판정은 플레이어 발 중심점이 이 영역 안일 때 → 예고 경계 = 피해 경계
       if (m.state === 'windup') {
         const p = m.windupProgress;
+        const ox = m.attackX;
+        const oy = m.attackY;
         g.fillStyle(col, a0 + (a1 - a0) * p);
-        g.slice(m.feetX, m.feetY, R, m.attackAngle - half, m.attackAngle + half, false);
+        g.slice(ox, oy, R, m.attackAngle - half, m.attackAngle + half, false);
         g.fillPath();
         // 진행 표시: 안쪽에서 바깥으로 차오름
         g.fillStyle(col, 0.35);
-        g.slice(m.feetX, m.feetY, R * p, m.attackAngle - half, m.attackAngle + half, false);
+        g.slice(ox, oy, R * p, m.attackAngle - half, m.attackAngle + half, false);
         g.fillPath();
         g.lineStyle(1, col, MONSTER_FX.telegraphLineAlpha);
-        g.slice(m.feetX, m.feetY, R, m.attackAngle - half, m.attackAngle + half, false);
+        g.slice(ox, oy, R, m.attackAngle - half, m.attackAngle + half, false);
         g.strokePath();
       } else if (m.strikeFlash > 0 && m.lastAttack) {
         const k = m.strikeFlash / MONSTER_FX.strikeFlashSec;
@@ -357,7 +370,7 @@ export class MonsterManager {
         g.lineStyle(1, 0xff3b30, 0.5).strokeCircle(m.feetX, m.feetY, MUTANT.attackRange);
         if (m.state === 'windup') {
           g.lineStyle(2, 0xffffff, 0.9);
-          g.slice(m.feetX, m.feetY, MUTANT.attackRange, m.attackAngle - half, m.attackAngle + half, false);
+          g.slice(m.attackX, m.attackY, MUTANT.attackRange, m.attackAngle - half, m.attackAngle + half, false);
           g.strokePath();
         }
         g.lineStyle(1, 0xffffff, 0.4).strokeCircle(m.feetX, m.feetY, m.bodyRadius);

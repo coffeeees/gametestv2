@@ -46,6 +46,8 @@ export class NavGrid {
   private readonly closedGen: Uint32Array;
   private gen = 0;
   private readonly heap: Int32Array;
+  /** 힙 항목별 삽입 시점의 f (불변 키). 같은 노드가 여러 번 들어가도 각 항목의 순서가 깨지지 않는다 */
+  private readonly heapKey: Float32Array;
   private heapSize = 0;
 
   constructor(
@@ -66,6 +68,7 @@ export class NavGrid {
     this.closedGen = new Uint32Array(n);
     // 갱신 시 중복 삽입(지연 삭제)하므로 노드 수보다 크게
     this.heap = new Int32Array(n * 8);
+    this.heapKey = new Float32Array(n * 8);
     for (const r of rects) this.blockRect(r);
     // 맵 가장자리 타일은 항상 막음 (외곽 벽 + 경계)
     for (let x = 0; x < cols; x++) {
@@ -167,7 +170,7 @@ export class NavGrid {
     this.f[start] = this.h(s.x, s.y, t.x, t.y);
     this.parent[start] = -1;
     this.openGen[start] = gen;
-    this.push(start);
+    this.push(start, this.f[start]);
     let expanded = 0;
     let found = start === goal;
 
@@ -196,7 +199,7 @@ export class NavGrid {
         this.g[ni] = ng;
         this.f[ni] = ng + this.h(nx, ny, t.x, t.y);
         this.parent[ni] = cur;
-        this.push(ni);
+        this.push(ni, this.f[ni]);
       }
     }
     if (!found) return null;
@@ -240,41 +243,44 @@ export class NavGrid {
     return dx + dy + (SQRT2 - 2) * Math.min(dx, dy);
   }
 
-  // ---- 이진 힙 (f 최소)
-  private push(i: number): void {
+  // ---- 이진 힙 (키 최소). 지연 삭제: 비용이 줄면 새 항목을 넣고, 오래된 항목은 닫힘 검사로 건너뛴다.
+  // 키를 공유 f[] 에서 읽으면 갱신된 노드의 오래된 항목 키가 제자리에서 바뀌어 힙 순서가 깨진다
+  // (v0.0.4 검수: 300경로 중 12개가 최단보다 최대 0.83타일 길었음) → 항목마다 삽입 시점 키를 저장
+  private push(i: number, key: number): void {
     const heap = this.heap;
-    const f = this.f;
+    const keys = this.heapKey;
     let n = this.heapSize++;
-    heap[n] = i;
     while (n > 0) {
       const p = (n - 1) >> 1;
-      if (f[heap[p]] <= f[heap[n]]) break;
-      const tmp = heap[p];
-      heap[p] = heap[n];
-      heap[n] = tmp;
+      if (keys[p] <= key) break;
+      heap[n] = heap[p];
+      keys[n] = keys[p];
       n = p;
     }
+    heap[n] = i;
+    keys[n] = key;
   }
 
   private pop(): number {
     const heap = this.heap;
-    const f = this.f;
+    const keys = this.heapKey;
     const top = heap[0];
-    const last = heap[--this.heapSize];
+    const size = --this.heapSize;
+    const last = heap[size];
+    const lastKey = keys[size];
     let n = 0;
-    heap[0] = last;
     for (;;) {
       const l = n * 2 + 1;
+      if (l >= size) break;
       const r = l + 1;
-      let m = n;
-      if (l < this.heapSize && f[heap[l]] < f[heap[m]]) m = l;
-      if (r < this.heapSize && f[heap[r]] < f[heap[m]]) m = r;
-      if (m === n) break;
-      const tmp = heap[m];
-      heap[m] = heap[n];
-      heap[n] = tmp;
-      n = m;
+      const c = r < size && keys[r] < keys[l] ? r : l;
+      if (keys[c] >= lastKey) break;
+      heap[n] = heap[c];
+      keys[n] = keys[c];
+      n = c;
     }
+    heap[n] = last;
+    keys[n] = lastKey;
     return top;
   }
 }

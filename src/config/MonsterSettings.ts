@@ -66,6 +66,9 @@ export const MUTANT = {
   overlapPushSpeed: 40,
   overlapPushPerPx: 25,
   overlapPushMax: 160,
+  /** 다른 개체와 이 깊이(px)보다 깊게 겹쳐 있으면 공격 준비를 시작하지 않고 먼저 떨어진다.
+   *  공격 준비 중에는 원점 고정을 위해 밀리지 않으므로, 겹친 두 개체가 함께 고정되어 겹침이 남는 것을 막는다 (v0.0.4) */
+  windupMaxOverlap: 3,
 
   // ---- 사망
   /** 사망 후 시체가 사라지기까지 */

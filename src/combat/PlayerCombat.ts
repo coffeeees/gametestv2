@@ -63,6 +63,9 @@ function axisBlocked(c: number, step: number, moved: number): boolean {
  *  - 재장전 중 V: 재장전 취소 후 근접
  *  - 재장전 중 사격 금지, 잔탄 0 사격 불가 (빈 격발음)
  *  - HP 0 (테스트 실패): 모든 이동·행동 정지
+ *  - (v0.0.4) 인벤토리 UI 가 열려 있으면 inputBlocked: 새 이동·달리기·대시·사격·재장전·근접 입력 무시
+ *    (1회성 입력은 소비해 닫은 뒤 발동하지 않음). 이미 진행 중인 대시·재장전은 기존 타이머대로 끝난다
+ *  - (v0.0.4) 배낭 무게 배율: 기본·달리기 속도 × speedMul, 달리기 SP 소모 × sprintSpMul. 대시·공격·자연 회복은 무관
  */
 export class PlayerCombat {
   moveState: MoveState = 'idle';
@@ -73,6 +76,12 @@ export class PlayerCombat {
   /** 마지막 대시의 이동 거리 (검증·디버그용) */
   lastDashDistance = 0;
   lastDashEndedEarly = false;
+  /** 인벤토리 UI 등으로 월드 입력 차단 (v0.0.4) */
+  inputBlocked = false;
+  /** 배낭 무게 이동 배율 (v0.0.4). 기본 이동·달리기 속도에 곱한다 */
+  loadSpeedMul = 1;
+  /** 배낭 무게 달리기 SP 소모 배율 (v0.0.4) */
+  loadSprintSpMul = 1;
 
   private sprintLocked = false;
   private dashDirX = 0;
@@ -149,7 +158,9 @@ export class PlayerCombat {
     }
     this.player.dead = false;
 
-    if (this.input.justPressed('dash') && !this.dashing) this.tryStartDash();
+    // 차단 중에도 1회성 입력은 소비한다 (닫는 순간 대시가 발동하지 않게)
+    const wantDash = this.input.justPressed('dash');
+    if (wantDash && !this.dashing && !this.inputBlocked) this.tryStartDash();
 
     if (this.dashing) {
       this.tmp.set(this.dashDirX, this.dashDirY);
@@ -160,14 +171,16 @@ export class PlayerCombat {
     }
 
     const move = this.input.getMoveVector();
+    if (this.inputBlocked) move.set(0, 0);
     const moving = move.lengthSq() > 0;
-    const shift = this.input.isDown('sprint');
+    const shift = this.input.isDown('sprint') && !this.inputBlocked;
     if (!shift) this.sprintLocked = false;
 
-    let speed: number = PLAYER.moveSpeed;
+    // 무게 배율은 속도 크기에만 곱한다 (방향 벡터는 이미 길이 1 → 대각선 정규화 유지)
+    let speed: number = PLAYER.moveSpeed * this.loadSpeedMul;
     if (moving && shift && !this.sprintLocked && (this.stats.infiniteStamina || this.stats.sp > 0)) {
-      this.stats.drain(SPRINT.spCostPerSec * dt);
-      speed = SPRINT.speed;
+      this.stats.drain(SPRINT.spCostPerSec * this.loadSprintSpMul * dt);
+      speed = SPRINT.speed * this.loadSpeedMul;
       this.moveState = 'sprint';
       if (!this.stats.infiniteStamina && this.stats.sp <= 0 && SPRINT.requireRepressAfterExhaust) this.sprintLocked = true;
     } else {
@@ -210,7 +223,7 @@ export class PlayerCombat {
     const wantMelee = this.input.justPressed('melee');
     const wantReload = this.input.justPressed('reload');
     const wantFire = this.input.consumeFire();
-    const canAct = !this.stats.dead && !wasDashing;
+    const canAct = !this.stats.dead && !wasDashing && !this.inputBlocked;
 
     // 근접 여부를 재장전 타이머 진행보다 먼저 확정한다:
     // 재장전 완료 직전 프레임의 V 도 "재장전 취소 → 근접" (같은 프레임에 탄창이 먼저 채워지지 않음)

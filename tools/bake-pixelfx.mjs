@@ -41,6 +41,18 @@ const EFFECTS = [
     note: "변이체 공격 궤적. 판정과 같은 반경 36px·90° 부채꼴. 색은 claw-swipe 팔레트",
   },
   { key: "death_poof", id: "spawn/poof", frames: [0, 35], note: "몬스터 사망 (1.2초 구간, 이후 옅은 잔여 연기 제외)" },
+  // v0.0.4 아이템
+  {
+    key: "item_drop", id: "pickups/collect-burst", frames: [0, 17],
+    options: { palette: ["#1a1205", "#3d2a08", "#705012", "#b08a22", "#f5c93c", "#ffe486", "#fff6d2", "#ffffff"], seed: 3 },
+    note: "바닥 아이템 등장 (0.6초 구간, 금색 팔레트). 획득 순간용 이펙트를 작게 재생",
+  },
+  {
+    key: "item_pickup", id: "pickups/collect-burst", frames: [0, 23],
+    options: { palette: ["#06141a", "#0a2f3d", "#125470", "#228ab0", "#3cc8f5", "#86e2ff", "#d2f6ff", "#ffffff"], seed: 5 },
+    note: "아이템 획득 (0.8초 구간, 청록 팔레트)",
+  },
+  { key: "heal", id: "holy/heal", note: "붕대 사용 회복 (전체 1.9초)" },
 ];
 
 /** tools/pixelfx-adapters/<name>.mjs 의 make(core) 로 이펙트 모듈을 만든다 */

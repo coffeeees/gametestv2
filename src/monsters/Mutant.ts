@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { TextureKeys } from '../assets/AssetKeys';
 import { MUTANT_FRAME } from '../assets/placeholders/drawMonster';
-import { circleInFan, Rect } from '../combat/Geometry';
+import { pointInFan, Rect } from '../combat/Geometry';
 import { allocHurtId, DamageResult, Faction, Hurtable } from '../combat/Hurtable';
 import { StaticObstacles } from '../combat/StaticObstacles';
 import { MONSTER_FX, MUTANT, PATHFINDING } from '../config/MonsterSettings';
@@ -49,7 +49,7 @@ const HALF_ARC = Phaser.Math.DegToRad(MUTANT.attackArcDeg) / 2;
  *  - wander  : 생성 위치 주변 이동 가능 타일로 이동. 도착/경로 없음/막힘 → idle. 탐지 → chase
  *  - chase   : 플레이어(보이면) 또는 마지막 확인 위치로 이동. 공격 사거리 + 시야 → windup
  *              추적 제한 거리 초과 또는 시야 상실 지속(loseTargetSec) → wander(복귀)
- *  - windup  : 정지, 공격 방향 고정, 예고 표시. 시간 끝 → 판정 1회 → recover
+ *  - windup  : 정지, 공격 원점(발 위치)·방향 고정, 예고 표시. 밀리지 않음(pushable false). 시간 끝 → 판정 1회 → recover
  *  - recover : 정지, 공격 금지. 시간 끝 → 보이면 chase, 아니면 idle
  *  - stagger : 경직(피격) 또는 넉백 이동. 끝 → 교전 중이었으면 chase, 아니면 idle
  *  - dead    : AI·공격·충돌 비활성. 사망 연출 후 제거
@@ -67,6 +67,9 @@ export class Mutant implements Hurtable, PathRequester {
   stateTime = 0;
   /** 공격 준비 시 고정한 방향 */
   attackAngle = 0;
+  /** 공격 준비 시작 순간 고정한 공격 원점 (발 위치). 예고와 판정이 같은 원점을 쓴다 (v0.0.4) */
+  attackX = 0;
+  attackY = 0;
   /** 공격 준비 진행 (0~1) */
   windupProgress = 0;
   /** 마지막 공격 (판정 기록) */
@@ -86,6 +89,8 @@ export class Mutant implements Hurtable, PathRequester {
   pathPending = false;
   /** 사망 연출 끝 → 제거 대상 */
   removable = false;
+  /** 드롭 이벤트를 이미 발행했는지 (사망 1회당 1번, v0.0.4) */
+  lootDropped = false;
 
   // ---- 상태별 타이머 (setState 가 모두 초기화)
   private idleLeft = 0;
@@ -255,6 +260,8 @@ export class Mutant implements Hurtable, PathRequester {
     this.recoverLeft = 0;
     this.staggerLeft = 0;
     this.windupProgress = 0;
+    // 공격 준비 중에만 다른 개체·플레이어에게 밀리지 않는다 (예고 위치 고정)
+    if (this.sprite) this.body.pushable = s !== 'windup';
     this.path = [];
     this.pathIndex = 0;
     this.moveGoal = null;
@@ -286,6 +293,9 @@ export class Mutant implements Hurtable, PathRequester {
     this.setState('windup');
     this.engaged = true;
     this.attackAngle = angle;
+    this.attackX = this.feetX;
+    this.attackY = this.feetY;
+    this.body.setVelocity(0, 0);
     this.windupLeft = MUTANT.windupSec;
     fb.monsterWindup(this);
   }
@@ -364,7 +374,7 @@ export class Mutant implements Hurtable, PathRequester {
       this.haltForExternal();
       this.alertPending = false;
       this.body.setVelocity(0, 0);
-      this.syncVisual();
+      this.syncVisual(dt);
       return;
     }
 
@@ -393,7 +403,7 @@ export class Mutant implements Hurtable, PathRequester {
           this.enterIdle();
         }
       }
-      this.syncVisual();
+      this.syncVisual(dt);
       return;
     }
 
@@ -468,7 +478,12 @@ export class Mutant implements Hurtable, PathRequester {
           this.enterWander();
           break;
         }
-        if (this.visible && dist <= MUTANT.attackRange && ctx.obstacles.hasLineOfSight(this.feetX, this.feetY, px, py)) {
+        if (
+          this.visible &&
+          dist <= MUTANT.attackRange &&
+          Math.hypot(pushX, pushY) <= MUTANT.windupMaxOverlap &&
+          ctx.obstacles.hasLineOfSight(this.feetX, this.feetY, px, py)
+        ) {
           this.enterWindup(Math.atan2(py - this.feetY, px - this.feetX), ctx.fb);
           break;
         }
@@ -540,7 +555,7 @@ export class Mutant implements Hurtable, PathRequester {
     //  ① 겹친 이웃 쪽으로 파고드는 속도 성분 제거 ② 떨어지는 방향으로 overlapPushSpeed 추가
     // 벽은 Arcade 충돌로 그대로 막히므로 위치를 직접 옮기지 않는다
     let pushing = false;
-    if (pushX !== 0 || pushY !== 0) {
+    if ((pushX !== 0 || pushY !== 0) && this.state !== 'windup') {
       const l = Math.hypot(pushX, pushY);
       const nx = pushX / l;
       const ny = pushY / l;
@@ -556,24 +571,30 @@ export class Mutant implements Hurtable, PathRequester {
     }
     this.body.setVelocity(vx, vy);
     if (vx !== 0 && !pushing) this.sprite.setFlipX(vx < 0);
-    this.syncVisual();
+    this.syncVisual(dt);
   }
 
   private strike(ctx: MonsterContext): void {
     const p = ctx.player;
-    const fx = this.feetX;
-    const fy = this.feetY;
+    // 준비 시작 시 고정한 원점 = 예고 부채꼴 원점
+    const fx = this.attackX;
+    const fy = this.attackY;
     let hit = false;
     let applied = 0;
-    // 판정 시점의 플레이어 위치, 고정된 방향·범위, 장애물 너머 불가, 대시 무적이면 판정 대상 아님
+    // 판정 시점의 플레이어 **발 중심점**이 예고 부채꼴(고정 원점·방향, 반경 attackRange) 안일 때만 적중.
+    // 몸 반경을 더하지 않는다 → 화면의 예고 경계 = 실제 피해 경계 (v0.0.4 검수: 반경 차이 9px 제거)
+    // 장애물 너머 불가, 대시 무적이면 판정 대상 아님
     if (
       ctx.playerAlive &&
       p.isHittable() &&
-      circleInFan(fx, fy, this.attackAngle, HALF_ARC, MUTANT.attackRange, p.feetX, p.feetY, p.bodyRadius) &&
+      pointInFan(fx, fy, this.attackAngle, HALF_ARC, MUTANT.attackRange, p.feetX, p.feetY) &&
       ctx.obstacles.hasLineOfSight(fx, fy, p.feetX, p.feetY)
     ) {
       hit = true;
-      applied = p.applyDamage(MUTANT.damage, Math.cos(this.attackAngle), Math.sin(this.attackAngle)).applied;
+      const res = p.applyDamage(MUTANT.damage, Math.cos(this.attackAngle), Math.sin(this.attackAngle));
+      applied = res.applied;
+      // 플레이어가 이 판정으로 사망하면 같은 프레임에 뒤이어 갱신되는 몬스터도 즉시 정지 (공유 컨텍스트 갱신)
+      if (res.killed) ctx.playerAlive = false;
     }
     this.attackCount++;
     this.lastAttack = { x: fx, y: fy, angle: this.attackAngle, hit, applied, age: 0 };
@@ -617,11 +638,12 @@ export class Mutant implements Hurtable, PathRequester {
     return moved < PATHFINDING.stuckDist;
   }
 
-  private syncVisual(): void {
+  private syncVisual(dt = 0): void {
     const s = this.sprite;
     s.setDepth(s.y);
     if (this.state === 'dead') return;
-    this.animTime += 1 / 60;
+    // 실제 프레임 시간으로 진행 (30fps 에서 걷기 애니가 절반 속도가 되지 않게, v0.0.4)
+    this.animTime += dt;
     if (this.state === 'windup') {
       s.setFrame(3);
       s.setFlipX(Math.cos(this.attackAngle) < 0);

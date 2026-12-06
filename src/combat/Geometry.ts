@@ -63,6 +63,19 @@ export function pointSegmentDistance(px: number, py: number, ax: number, ay: num
 }
 
 /**
+ * 점(px,py)이 부채꼴(중심 ox,oy / 방향 angle / 반각 halfArc / 반경 range) 안에 있는지 (경계 포함).
+ * 몬스터 공격 판정: 예고로 그리는 부채꼴과 정확히 같은 영역 (v0.0.4)
+ */
+export function pointInFan(ox: number, oy: number, angle: number, halfArc: number, range: number, px: number, py: number): boolean {
+  const dx = px - ox;
+  const dy = py - oy;
+  const d = Math.hypot(dx, dy);
+  if (d > range) return false;
+  if (d < 1e-6) return true;
+  return Math.abs(angleDiff(Math.atan2(dy, dx), angle)) <= halfArc + 1e-9;
+}
+
+/**
  * 원(cx,cy,r)이 부채꼴(중심 ox,oy / 방향 angle / 반각 halfArc / 반경 range)과 겹치는지.
  * 원 중심에서 부채꼴 영역까지의 정확한 최단 거리가 r 이하이면 겹친다 (halfArc ≤ π).
  *  - 중심이 부채꼴 안: 거리 0

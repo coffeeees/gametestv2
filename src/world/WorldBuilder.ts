@@ -11,6 +11,8 @@ export interface BuiltWorld {
   colliders: Phaser.Physics.Arcade.StaticGroup;
   /** 깊이 정렬 대상 장애물 이미지 */
   obstacleImages: Phaser.GameObjects.Image[];
+  /** 상자 셀 → 이미지·충돌 사각형 (v0.0.4 보급 상자 지정용). 키 = "tx,ty" */
+  crates: Map<string, { tx: number; ty: number; image: Phaser.GameObjects.Image; rect: { x: number; y: number; width: number; height: number } }>;
   spawnPx: { x: number; y: number };
 }
 
@@ -30,6 +32,7 @@ export class WorldBuilder {
     this.buildFloor(map);
     const colliders = this.scene.physics.add.staticGroup();
     const obstacleImages: Phaser.GameObjects.Image[] = [];
+    const crates: BuiltWorld['crates'] = new Map();
 
     this.buildWallColliders(map, colliders);
 
@@ -56,12 +59,17 @@ export class WorldBuilder {
 
         if (!def.mergeable) {
           this.addCollider(colliders, cx, baseY - def.collider.height / 2, def.collider.width, def.collider.height);
+          if (type === CellType.Crate) {
+            const w = def.collider.width;
+            const h = def.collider.height;
+            crates.set(`${x},${y}`, { tx: x, ty: y, image: img, rect: { x: cx - w / 2, y: baseY - h, width: w, height: h } });
+          }
         }
       }
     }
 
     const spawnPx = { x: map.spawn.tx * ts + ts / 2, y: map.spawn.ty * ts + ts / 2 };
-    return { widthPx, heightPx, colliders, obstacleImages, spawnPx };
+    return { widthPx, heightPx, colliders, obstacleImages, spawnPx, crates };
   }
 
   private buildFloor(map: MapData): void {

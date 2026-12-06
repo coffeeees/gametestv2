@@ -9,6 +9,10 @@ export class Crosshair {
     this.image = scene.add.image(0, 0, TextureKeys.crosshair).setDepth(1000);
   }
 
+  setVisible(v: boolean): void {
+    this.image.setVisible(v);
+  }
+
   update(): void {
     const pointer = this.scene.input.activePointer;
     this.image.setPosition(Math.round(pointer.x), Math.round(pointer.y));

@@ -49,12 +49,15 @@ export class DebugOverlay {
       `AI 비용    갱신 ${s.monsterMs.toFixed(2)}ms  경로 ${s.pathMs.toFixed(2)}ms  대기열 ${s.pathQueue}`,
       `줌         x${s.zoom.toFixed(3)}${zoomNote}   화면 ${s.viewWidth}×${s.viewHeight}`,
       `오브젝트   ${s.displayObjects}  충돌체 ${s.colliders}`,
+      `배낭       ${(s.invWeightG / 1000).toFixed(2)}kg ${s.invTier}  칸 ${s.invCells}  보관함 ${s.containers}`,
+      `바닥 템    ${s.worldDrops} (표시 ${s.dropDisplays})  드롭 이벤트 ${s.lootEvents}  거래 ${s.invCommits}/거부 ${s.invRejects}  무결성 ${s.integrity}`,
       `히트박스 ${onOff(d.hitboxVisible)}  VFX ${onOff(d.vfxEnabled)}  흔들림 ${onOff(d.shakeEnabled)}  무한SP ${onOff(d.infiniteStamina)}`,
       '',
       `[${k('toggleOverlay')}] 패널  [${k('toggleHitbox')}] 히트박스  [${k('toggleVfx')}] VFX  [${k('toggleShake')}] 흔들림`,
       `[${k('toggleInfiniteStamina')}] 무한SP  [${k('resetPlayer')}] HP/SP 초기화  [${k('resetTargets')}] 표적 초기화`,
       `[${k('restartScene')}] 장면 재시작  [${k('zoomOut')}/${k('zoomIn')}/휠] 줌  [${k('zoomReset')}] 줌 초기화`,
       `[1~5] 몬스터 1/10/30/50/100  [${k('spawnMonster')}] 커서에 생성  [${k('clearMonsters')}] 전체 제거  [${k('resetMonsters')}] 몬스터 초기화`,
+      `[${k('devGrantItems')}] 아이템 지급  [${k('devSpawnDrops')}/${k('devSpawnDropsMany')}] 커서에 드롭 10/100  [${k('devClearBackpack')}] 배낭 비우기  [${k('devResetCrates')}] 상자 초기화  [${k('devClearDrops')}] 바닥 템 제거`,
       `[${k('toggleAi')}] AI  [${k('toggleGodMode')}] 무적  [${k('toggleDetectView')}] 탐지 ${onOff(d.showDetect)}  [${k('toggleAttackView')}] 공격 ${onOff(d.showAttackRange)}  [${k('togglePathView')}] 경로 ${onOff(d.showPaths)}`,
     ]);
   }

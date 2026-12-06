@@ -38,7 +38,12 @@ export class UIScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
-    if (Phaser.Input.Keyboard.JustDown(this.pauseKey)) this.setPaused(!this.hud.paused);
+    // ESC: 일시정지 해제 → (인벤토리) 드래그·팝업 취소 → 창 닫기 → 일시정지
+    if (Phaser.Input.Keyboard.JustDown(this.pauseKey)) {
+      if (this.hud.paused) this.setPaused(false);
+      else if (!(this.scene.get(SceneKeys.game) as GameScene).handleEscape()) this.setPaused(true);
+    }
+    this.crosshair.setVisible(!this.hud.inventoryOpen || this.hud.paused);
     this.overlay.update(delta);
     this.hudView.update();
     this.crosshair.update();
@@ -48,6 +53,7 @@ export class UIScene extends Phaser.Scene {
     const game = this.scene.get(SceneKeys.game) as GameScene;
     if (paused === this.hud.paused) return;
     this.hud.paused = paused;
+    game.onPauseChanged(paused);
     if (paused) {
       this.scene.pause(SceneKeys.game);
     } else {

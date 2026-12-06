@@ -54,6 +54,14 @@ export class PlayerStats {
     return used;
   }
 
+  /** 회복 (붕대 등). 사망 상태면 0. 최대 HP 상한. 실제 회복량 반환 */
+  heal(amount: number): number {
+    if (this.dead || amount <= 0) return 0;
+    const applied = Math.min(this.maxHp - this.hp, amount);
+    this.hp += applied;
+    return applied;
+  }
+
   /** 피해 적용. 무적/실패 상태면 0 */
   damage(amount: number): number {
     if (this.invulnerable || this.godMode || this.dead || amount <= 0) return 0;

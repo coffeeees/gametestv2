@@ -77,6 +77,8 @@ const tc = (t) => t * TS + TS / 2; // 타일 중심 (월드 px)
     T.strikeAt = (m, angle) => {
       const h = T.h();
       m.attackAngle = angle;
+      // v0.0.4: 판정 원점 = 준비 시작 시 고정한 원점. 직접 호출 시 현재 발 위치로 고정
+      m.attackX = m.feetX; m.attackY = m.feetY;
       m.strike({ dt: 0, player: h.playerHurtable, playerAlive: !h.stats.dead, aiEnabled: true, nav: h.nav, paths: h.paths, obstacles: h.obstacles, fb: h.feedback });
       return { ...m.lastAttack };
     };
@@ -265,12 +267,15 @@ const tc = (t) => t * TS + TS / 2; // 타일 중심 (월드 px)
     const out = {
       r,
       front: at(30, 0, 0),
-      edgeIn: at(R + r - 0.5, 0, 0),
-      edgeOut: at(R + r + 0.5, 0, 0),
+      // v0.0.4: 판정 = 플레이어 발 중심점이 예고 부채꼴(반경 36) 안 (몸 반경을 더하지 않음)
+      edgeIn: at(R - 0.5, 0, 0),
+      edgeOut: at(R + 0.5, 0, 0),
+      bodyOverEdge: at(R + r - 0.5, 0, 0),
       behind: at(-30, 0, 0),
       side44: at(30 * Math.cos(44 * Math.PI / 180), 30 * Math.sin(44 * Math.PI / 180), 0),
-      // 45° 경계 밖 (60°) 이지만 몸 반경으로 경계선에 닿는 거리
+      // 45° 경계 밖 (60°) 이고 몸 반경으로만 경계선에 닿는 거리 → v0.0.4 규칙에서는 빗나감
       side60near: at(14 * Math.cos(60 * Math.PI / 180), 14 * Math.sin(60 * Math.PI / 180), 0),
+      side46: at(30 * Math.cos(46 * Math.PI / 180), 30 * Math.sin(46 * Math.PI / 180), 0),
       side80: at(30 * Math.cos(80 * Math.PI / 180), 30 * Math.sin(80 * Math.PI / 180), 0),
     };
     // 대시 무적
@@ -287,9 +292,9 @@ const tc = (t) => t * TS + TS / 2; // 타일 중심 (월드 px)
     return out;
   }, [OPEN.x, OPEN.y]);
   C.check('정면 30px → 적중, 피해 10', geo.front.hit && geo.front.dmg === 10, JSON.stringify(geo.front));
-  C.check('사거리 경계: 36+몸반경-0.5px 적중 / +0.5px 빗나감', geo.edgeIn.hit && geo.edgeIn.dmg === 10 && !geo.edgeOut.hit && geo.edgeOut.dmg === 0, `${JSON.stringify(geo.edgeIn)} ${JSON.stringify(geo.edgeOut)}`);
-  C.check('뒤쪽 → 빗나감, 44° → 적중, 80° → 빗나감', !geo.behind.hit && geo.side44.hit && !geo.side80.hit, JSON.stringify([geo.behind, geo.side44, geo.side80]));
-  C.check('부채꼴 경계선에 몸이 걸치면 적중 (60°, 14px)', geo.side60near.hit, JSON.stringify(geo.side60near));
+  C.check('사거리 경계 (발 중심): 35.5px 적중 / 36.5px 빗나감', geo.edgeIn.hit && geo.edgeIn.dmg === 10 && !geo.edgeOut.hit && geo.edgeOut.dmg === 0, `${JSON.stringify(geo.edgeIn)} ${JSON.stringify(geo.edgeOut)}`);
+  C.check('예고 밖이면 몸이 걸쳐도 빗나감 (36+몸반경-0.5px, 60°·14px)', !geo.bodyOverEdge.hit && !geo.side60near.hit, JSON.stringify([geo.bodyOverEdge, geo.side60near]));
+  C.check('뒤쪽 → 빗나감, 44° → 적중, 46°·80° → 빗나감', !geo.behind.hit && geo.side44.hit && !geo.side46.hit && !geo.side80.hit, JSON.stringify([geo.behind, geo.side44, geo.side46, geo.side80]));
   C.check('대시 무적 중 → 판정 없음, 피해 0', !geo.invuln.hit && geo.invuln.dmg === 0, JSON.stringify(geo.invuln));
   C.check('무적 모드(G) → 피해 0', geo.god.dmg === 0 && geo.god.applied === 0, JSON.stringify(geo.god));
 
@@ -655,7 +660,9 @@ const tc = (t) => t * TS + TS / 2; // 타일 중심 (월드 px)
     const ln = (ee) => ee.eventNames().reduce((n, k) => n + ee.listenerCount(k), 0);
     return {
       // 연출·투사체 스프라이트 풀은 상한까지 지연 생성되므로 제외하고 비교 (풀 크기는 별도 기록)
-      children: s.children.length - h.feedback.vfx.totalSprites - h.projectiles.spriteCount, vfxPool: h.feedback.vfx.totalSprites, group: h.monsters.group.getLength(), bodies: s.physics.world.bodies.size, colliders: s.physics.world.colliders.length,
+      // (v0.0.4) 사망 드롭은 바닥에 남는 게임 내용물: 바닥 아이템 표시(아이콘+표식 2개씩, 풀 포함)도 제외하고 별도 기록
+      children: s.children.length - h.feedback.vfx.totalSprites - h.projectiles.spriteCount - (h.items ? 2 * (h.items.view.displayCount + h.items.view.pooledCount) : 0), vfxPool: h.feedback.vfx.totalSprites,
+      drops: h.items ? h.items.svc.drops.size : 0, group: h.monsters.group.getLength(), bodies: s.physics.world.bodies.size, colliders: s.physics.world.colliders.length,
       monsters: h.monsters.monsters.length, pathQ: h.paths.pending, vfx: h.feedback.vfx.activeCount, proj: h.projectiles.count(),
       sceneEv: ln(s.events), gameEv: ln(g.events), worldEv: ln(s.physics.world), tweens: s.tweens.getTweens().length, timers: s.time.getAllEvents ? s.time.getAllEvents().length : -1,
     };
@@ -817,6 +824,126 @@ const tc = (t) => t * TS + TS / 2; // 타일 중심 (월드 px)
     console.log('  군집', res.map((r) => `${r.fps}fps/${r.ph}: 최장 ${r.longest}s 최대 ${r.maxO}px 근접 ${r.near}`).join(' | '));
     C.check('[검수 P2-3] 30마리 교전 (배치 위상 5종 × 60/30fps): 같은 쌍의 4px 초과 겹침 0.5초 미만', worst < 0.5, `최장 ${worst}s`);
     C.check('[검수 P2-3] 겹침 해소 중 장애물 겹침 0, 전원 접근 (120px 이내 ≥ 20)', res.every((r) => r.obsHit === 0 && r.near >= 20), JSON.stringify(res.map((r) => [r.obsHit, r.near])));
+  }
+
+  // ================================================================ 16. v0.0.4 선행 검수 항목 (정적 검수 지적 → 재현 후 수정)
+  {
+    // [P1] 같은 프레임: 한 몬스터의 판정으로 플레이어가 죽으면, 같은 프레임에 뒤이어 갱신되는 몬스터는 판정·공격 준비를 하지 않는다
+    const sf = await ev(([x, y]) => new Promise((done) => {
+      const s = T.s(); const h = T.h();
+      T.setup(); T.placeP(x, y); h.stats.godMode = false; h.debug.aiEnabled = true;
+      h.stats.hp = 10;
+      const ms = [h.monsters.spawnNear(x + 30, y, x, y), h.monsters.spawnNear(x - 30, y, x, y), h.monsters.spawnNear(x, y + 30, x, y)];
+      requestAnimationFrame(() => {
+        for (const m of ms.slice(0, 2)) { m.visible = true; m.lastSeen = { x, y }; m.enterWindup(Math.atan2(y - m.feetY, x - m.feetX), h.feedback); m.windupLeft = 0.001; }
+        const m3 = ms[2]; m3.enterChase(); m3.visible = true; m3.seenX = x; m3.seenY = y; m3.senseLeft = 10;
+        const before = ms.map((m) => m.attackCount);
+        const f = () => { s.events.off('postupdate', f); done({ dead: h.stats.dead, attacks: ms.map((m, i) => m.attackCount - before[i]), states: ms.map((m) => m.state) }); };
+        s.events.on('postupdate', f);
+      });
+    }), [OPEN.x, OPEN.y]);
+    C.check('[v0.0.4 P1] 같은 프레임 사망 후 다른 몬스터 판정·공격 준비 없음 (판정 1회만, 나머지 즉시 대기)',
+      sf.dead && sf.attacks[0] + sf.attacks[1] === 1 && sf.attacks[2] === 0 && sf.states.filter((s) => s === 'windup').length === 0, JSON.stringify(sf));
+
+    // [P1] 예고 부채꼴 = 실제 피해 경계: 예고 원점·방향·반경 주변 격자점 전수 비교 (발 중심점 기준)
+    const fan = await ev(([x, y]) => {
+      const h = T.h(); T.setup(); T.placeP(x - 300, y); h.debug.aiEnabled = false; h.stats.godMode = false;
+      const m = T.mon(x, y);
+      const ang = 0.6; const half = Math.PI / 4; const R = 36;
+      let n = 0, mismatch = 0; const bad = [];
+      for (let dy = -44; dy <= 44; dy += 2) for (let dx = -44; dx <= 44; dx += 2) {
+        T.s().resetPlayer(); T.placeP(m.feetX + dx, m.feetY + dy);
+        const px = h.playerHurtable.feetX - m.feetX, py = h.playerHurtable.feetY - m.feetY;
+        const d = Math.hypot(px, py);
+        let da = Math.atan2(py, px) - ang; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+        // 경계에서 ±0.05px / ±0.001rad 이내는 부동소수 경계라 제외
+        if (Math.abs(d - R) < 0.05 || (d > 0.5 && Math.abs(Math.abs(da) - half) < 1e-3)) continue;
+        const inTele = d <= R && (d < 1e-6 || Math.abs(da) <= half);
+        const hp0 = h.stats.hp; const a = T.strikeAt(m, ang);
+        n++; if (a.hit !== inTele || (hp0 - h.stats.hp > 0) !== inTele) { mismatch++; if (bad.length < 3) bad.push([dx, dy, inTele, a.hit]); }
+      }
+      return { n, mismatch, bad };
+    }, [OPEN.x, OPEN.y]);
+    C.check('[v0.0.4 P1] 예고 부채꼴 안 ⇔ 피해 (격자점 전수, 발 중심 기준)', fan.n > 1500 && fan.mismatch === 0, JSON.stringify(fan));
+
+    // [P2] 공격 준비 중 원점 고정: 30마리 교전에서 준비 중 이동 0, 예고 원점 = 판정 원점
+    const wl = await ev(([x, y]) => new Promise((done) => {
+      const s = T.s(); const h = T.h(); T.setup(); T.placeP(x, y); h.stats.godMode = true; h.debug.aiEnabled = true;
+      for (let i = 0; i < 30; i++) { const a = (i / 30) * Math.PI * 2; h.monsters.spawnNear(x + Math.cos(a) * 120, y + Math.sin(a) * 120, x, y); }
+      for (const m of h.monsters.monsters) { m.playerRef = h.playerHurtable; m.raiseAlert(); }
+      const st = new Map(); let maxShift = 0, strikes = 0, originDiff = 0, teleDiff = 0;
+      const t0 = performance.now();
+      const f = () => {
+        for (const m of h.monsters.monsters) {
+          if (m.state === 'windup') {
+            if (!st.has(m)) st.set(m, [m.feetX, m.feetY, m.attackCount]);
+            const v = st.get(m);
+            maxShift = Math.max(maxShift, Math.hypot(m.feetX - v[0], m.feetY - v[1]));
+            teleDiff = Math.max(teleDiff, Math.hypot(m.attackX - v[0], m.attackY - v[1]));
+          } else if (st.has(m)) {
+            const v = st.get(m);
+            if (m.attackCount > v[2] && m.lastAttack) { strikes++; originDiff = Math.max(originDiff, Math.hypot(m.lastAttack.x - v[0], m.lastAttack.y - v[1])); }
+            st.delete(m);
+          }
+        }
+        if (performance.now() - t0 > 5000) { s.events.off('postupdate', f); done({ strikes, maxShift: +maxShift.toFixed(3), originDiff, teleDiff }); }
+      };
+      s.events.on('postupdate', f);
+    }), [OPEN.x, OPEN.y]);
+    C.check('[v0.0.4 P2] 공격 준비 중 밀림 없음·예고 원점 = 판정 원점 (30마리 교전)', wl.strikes >= 20 && wl.maxShift < 0.5 && wl.originDiff === 0 && wl.teleDiff === 0, JSON.stringify(wl));
+
+    // [P2] A* 힙: 무작위 300쌍의 경로 비용 = 다익스트라 최단 비용
+    const heap = await ev(() => {
+      const nav = T.h().nav; const cols = nav.cols, rows = nav.rows;
+      let seed = 12345; const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+      const walk = nav.walkableTiles();
+      const DX = [1, -1, 0, 0, 1, 1, -1, -1], DY = [0, 0, 1, -1, 1, -1, 1, -1];
+      const dijkstra = (s, t) => {
+        const dist = new Float64Array(cols * rows).fill(Infinity); const done = new Uint8Array(cols * rows); dist[s] = 0;
+        const q = [[0, s]];
+        while (q.length) {
+          let bi = 0; for (let i = 1; i < q.length; i++) if (q[i][0] < q[bi][0]) bi = i;
+          const [d, u] = q[bi]; q[bi] = q[q.length - 1]; q.pop();
+          if (done[u]) continue; done[u] = 1; if (u === t) return d;
+          const ux = u % cols, uy = (u - ux) / cols;
+          for (let k = 0; k < 8; k++) {
+            const nx = ux + DX[k], ny = uy + DY[k];
+            if (!nav.isWalkable(nx, ny) || (k >= 4 && (!nav.isWalkable(ux + DX[k], uy) || !nav.isWalkable(ux, uy + DY[k])))) continue;
+            const v = ny * cols + nx; const nd = d + (k >= 4 ? Math.SQRT2 : 1);
+            if (nd < dist[v]) { dist[v] = nd; q.push([nd, v]); }
+          }
+        }
+        return Infinity;
+      };
+      let n = 0, worse = 0, maxDiff = 0;
+      for (let i = 0; i < 300; i++) {
+        const A = walk[Math.floor(rnd() * walk.length)], B = walk[Math.floor(rnd() * walk.length)];
+        const a = nav.tileCenter(A.x, A.y), b = nav.tileCenter(B.x, B.y);
+        if (!nav.findPath(a.x, a.y, b.x, b.y)) continue;
+        const got = nav.g[B.y * cols + B.x], opt = dijkstra(A.y * cols + A.x, B.y * cols + B.x);
+        n++; if (got > opt + 1e-3) { worse++; maxDiff = Math.max(maxDiff, got - opt); }
+      }
+      return { n, worse, maxDiff };
+    });
+    C.check('[v0.0.4 P2] A* 경로 비용 = 최단 비용 (무작위 300쌍, 수정 전 12쌍 최대 0.83타일 초과)', heap.n >= 250 && heap.worse === 0, JSON.stringify(heap));
+
+    // [P3] 걷기 애니메이션 시간 = 실제 dt 합 (30fps 제한에서도)
+    const anim = await ev(([x, y]) => new Promise((done) => {
+      const s = T.s(); const h = T.h(); T.setup(); T.placeP(x - 300, y); h.debug.aiEnabled = true;
+      const m = T.mon(x, y);
+      const loop = window.__game.loop; const setFps = (v) => { loop.fpsLimit = v; loop.hasFpsLimit = v > 0; loop._limitRate = v > 0 ? 1000 / v : 0; loop.sleep(); loop.wake(); };
+      setFps(30);
+      // 프레임별 비교 (FPS 전환 직후 3프레임 제외): 애니메이션 시간 증가량 = 그 프레임 dt
+      let prev = null; let n = 0; let maxDiff = 0; let sum = 0;
+      const f = (_t, delta) => {
+        n++;
+        if (n > 3 && prev !== null) { const dt = Math.min(delta, 50) / 1000; sum += dt; maxDiff = Math.max(maxDiff, Math.abs(m.animTime - prev - dt)); }
+        prev = m.animTime;
+        if (n >= 33) { s.events.off('postupdate', f); setFps(0); done({ frames: n - 4, sum: +sum.toFixed(4), maxDiff }); }
+      };
+      s.events.on('postupdate', f);
+    }), [OPEN.x, OPEN.y]);
+    C.check('[v0.0.4 P3] 몬스터 애니메이션 시간 = 실제 프레임 시간 합 (30fps)', anim.maxDiff < 1e-6 && anim.sum > 0.8, JSON.stringify(anim));
   }
 
   // ================================================================ 콘솔

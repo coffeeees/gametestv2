@@ -24,6 +24,17 @@ import {
   drawTurretBase,
 } from './placeholders/drawCombat';
 import { drawMutantDead, drawMutantFrame, MUTANT_FRAME } from './placeholders/drawMonster';
+import {
+  drawAnomalyCrystal,
+  drawBandage,
+  drawDropMarker,
+  drawMechanicalParts,
+  drawScrap,
+  drawSupplyCrate,
+  drawSupplyCrateOpen,
+  drawWood,
+  ITEM_ICON_CELL,
+} from './placeholders/drawItems';
 
 /**
  * 코드로 임시 도트 텍스처를 생성한다.
@@ -56,6 +67,16 @@ export class PlaceholderAssetFactory {
     // v0.0.3 몬스터
     this.createMutantSheet();
     this.single(TextureKeys.mutantDead, MUTANT_FRAME.width, MUTANT_FRAME.height, drawMutantDead);
+    // v0.0.4 아이템 아이콘 (칸당 16px) · 바닥 표시 · 보급 상자
+    const c = ITEM_ICON_CELL;
+    this.single(TextureKeys.itemScrap, c, c, drawScrap);
+    this.single(TextureKeys.itemMechanicalParts, c * 2, c * 2, drawMechanicalParts);
+    this.single(TextureKeys.itemWood, c, c * 3, drawWood);
+    this.single(TextureKeys.itemAnomalyCrystal, c, c * 2, drawAnomalyCrystal);
+    this.single(TextureKeys.itemBandage, c, c, drawBandage);
+    this.single(TextureKeys.dropMarker, 10, 6, drawDropMarker);
+    this.single(TextureKeys.supplyCrate, 32, 40, drawSupplyCrate);
+    this.single(TextureKeys.supplyCrateOpen, 32, 40, drawSupplyCrateOpen);
   }
 
   private createMutantSheet(): void {

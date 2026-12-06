@@ -23,6 +23,8 @@ import { MonsterManager } from '../monsters/MonsterManager';
 import { CombatFeedbackView } from '../vfx/CombatFeedback';
 import { getPixelFxMeta, vfxAnimKey, vfxTextureKey } from '../vfx/VfxAssets';
 import { TextureKeys } from '../assets/AssetKeys';
+import { ItemController } from '../items/ItemController';
+import { ITEM_DEV } from '../config/ItemSettings';
 import { SceneKeys } from './SceneKeys';
 
 /**
@@ -57,7 +59,9 @@ export class GameScene extends Phaser.Scene {
   private nav!: NavGrid;
   private paths!: PathService;
   private monsters!: MonsterManager;
+  private items!: ItemController;
   private hurtablesVersion = -1;
+  private integrityVersion = -1;
   /** 길찾기에 반영된 정적 표적 충돌체 활성 상태 (바뀌면 격자·직선 검사 갱신) */
   private navTargetKey = '';
   private colliderCount = 0;
@@ -74,6 +78,7 @@ export class GameScene extends Phaser.Scene {
     this.hud = this.registry.get(HUD_STATE_REGISTRY_KEY) as HudState;
     this.hurtables = [];
     this.hurtablesVersion = -1;
+    this.integrityVersion = -1;
     this.measuredSpeed = 0;
 
     // ---- 월드
@@ -137,6 +142,13 @@ export class GameScene extends Phaser.Scene {
       () => this.hurtables, this.feedback,
     );
 
+    // ---- 아이템 (v0.0.4): 장면마다 새로 생성 (재시작 = 배낭·드롭·상자·UI 전부 초기화)
+    this.items = new ItemController({
+      scene: this, world, spawnTile: map.spawn, obstacles, nav: this.nav, player: this.player, stats: this.stats,
+      combat: this.combat, input: this.inputCtl, monsters: this.monsters, feedback: this.feedback,
+      notify: (text, kind) => this.notify(text, kind),
+    });
+
     // ---- 입력/디버그
     this.input.on(
       Phaser.Input.Events.POINTER_WHEEL,
@@ -154,6 +166,7 @@ export class GameScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.events.off(Phaser.Scenes.Events.PRE_UPDATE, this.beforePhysics, this);
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.lateUpdate, this);
+      this.items.destroy();
       this.monsters.destroy();
       this.projectiles.destroy();
       this.feedback.destroy();
@@ -166,6 +179,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(): void {
+    // 인벤토리가 열려 있으면 개발자 키 무시 (닫을 때 입력 상태 초기화)
+    if (this.items.uiOpen) return;
     this.handleDevKeys();
   }
 
@@ -191,6 +206,7 @@ export class GameScene extends Phaser.Scene {
     );
     this.syncHurtables();
     this.projectiles.update(dt, this.hurtables);
+    this.items.update();
 
     this.player.updateTimers(dt);
     this.player.syncVisuals();
@@ -336,6 +352,39 @@ export class GameScene extends Phaser.Scene {
     if (input.justPressed('toggleDetectView')) d.showDetect = !d.showDetect;
     if (input.justPressed('toggleAttackView')) d.showAttackRange = !d.showAttackRange;
     if (input.justPressed('togglePathView')) d.showPaths = !d.showPaths;
+
+    // ---- 아이템 (v0.0.4)
+    const it = this.items;
+    if (input.justPressed('devGrantItems')) {
+      const rs = it.devGrant();
+      const got = rs.reduce((a, r) => a + r.moved, 0);
+      const want = rs.reduce((a, r) => a + r.requested, 0);
+      this.notify(`테스트 아이템 지급 ${got}/${want}`, got < want ? 'warn' : 'ok');
+    }
+    if (input.justPressed('devSpawnDrops')) it.devSpawnDrops(ITEM_DEV.spawnSmall, this.aimPoint.x, this.aimPoint.y);
+    if (input.justPressed('devSpawnDropsMany')) it.devSpawnDrops(ITEM_DEV.spawnLarge, this.aimPoint.x, this.aimPoint.y);
+    if (input.justPressed('devClearBackpack')) it.devClearBackpack();
+    if (input.justPressed('devResetCrates')) it.devResetCrates();
+    if (input.justPressed('devClearDrops')) it.devClearDrops();
+  }
+
+  /** HUD 알림 (인벤토리 창 밖) */
+  notify(text: string, kind: 'ok' | 'warn' = 'ok'): void {
+    this.hud.toast = text;
+    this.hud.toastKind = kind;
+    this.hud.toastUntil = performance.now() + 2200;
+    if (this.items?.uiOpen) this.items.ui.toast(text, kind);
+  }
+
+  /** ESC (UIScene): 인벤토리가 처리했으면 true → 일시정지하지 않음 */
+  handleEscape(): boolean {
+    if (!this.items || !this.scene.isActive()) return false;
+    return this.items.handleEscape();
+  }
+
+  /** 일시정지 상태 변경 (UIScene) */
+  onPauseChanged(paused: boolean): void {
+    this.items?.setPaused(paused);
   }
 
   /** 몬스터 전체 제거 후 선택 수량으로 재배치 */
@@ -403,6 +452,21 @@ export class GameScene extends Phaser.Scene {
     s.pathQueue = this.paths.pending;
     s.pathMs = this.paths.lastFrameMs;
     s.monsterMs = this.monsters.lastUpdateMs;
+    const svc = this.items.svc;
+    s.invWeightG = svc.weightG();
+    s.invTier = svc.tier(s.invWeightG).label;
+    s.invCells = `${svc.occupiedCells('backpack')}/${svc.backpack.cols * svc.backpack.rows}`;
+    s.worldDrops = svc.drops.size;
+    s.dropDisplays = this.items.view.displayCount;
+    s.containers = svc.containerIds.length;
+    s.invCommits = svc.commits;
+    s.invRejects = svc.rejects;
+    // 무결성 검사: 개발자 모드에서 상태가 바뀐 경우에만 (전체 검사)
+    if (this.debug.devMode && svc.version !== this.integrityVersion) {
+      this.integrityVersion = svc.version;
+      s.integrity = svc.validate() ?? 'OK';
+    }
+    s.lootEvents = this.items.lootEvents;
   }
 
   private writeHud(): void {
@@ -416,6 +480,12 @@ export class GameScene extends Phaser.Scene {
     h.reloading = this.pistol.reloading;
     h.reloadProgress = this.pistol.reloadProgress;
     h.failed = this.stats.dead;
+    const tier = this.items.weightTier;
+    h.inventoryOpen = this.items.uiOpen;
+    h.weightG = this.items.svc.weightG();
+    h.weightLabel = tier.label;
+    h.weightColor = tier.color;
+    h.overweight = tier.key !== 'normal';
   }
 
   // ---------------------------------------------------------------- 자동화 테스트/콘솔 디버깅용
@@ -439,6 +509,7 @@ export class GameScene extends Phaser.Scene {
       hurtables: this.hurtables,
       playerHurtable: this.playerHurtable,
       monsters: this.monsters,
+      items: this.items,
       nav: this.nav,
       paths: this.paths,
       debug: this.debug,

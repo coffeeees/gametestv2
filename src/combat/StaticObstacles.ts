@@ -45,6 +45,20 @@ export class StaticObstacles {
     return best;
   }
 
+  /** 두 점 사이가 막혀 있지 않은지 (except 사각형 하나는 무시: 상자 자체를 조사할 때) */
+  hasLineOfSightExcept(x0: number, y0: number, x1: number, y1: number, except: Rect | null): boolean {
+    for (const r of this.rects) if (r !== except && segmentVsRect(x0, y0, x1, y1, r) >= 0) return false;
+    return true;
+  }
+
+  /** 점이 장애물(pad 만큼 확장) 안이거나 맵 경계 밖(margin)인지 */
+  isBlockedPoint(x: number, y: number, pad: number): boolean {
+    const b = this.bounds;
+    if (x < b.x + pad || y < b.y + pad || x > b.x + b.width - pad || y > b.y + b.height - pad) return true;
+    for (const r of this.rects) if (x > r.x - pad && x < r.x + r.width + pad && y > r.y - pad && y < r.y + r.height + pad) return true;
+    return false;
+  }
+
   /** 두 점 사이가 막혀 있지 않은지 */
   hasLineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
     for (const r of this.rects) if (segmentVsRect(x0, y0, x1, y1, r) >= 0) return false;

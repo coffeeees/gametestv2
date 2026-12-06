@@ -16,7 +16,7 @@ export interface VfxSpec {
   tint: number;
 }
 
-export const VFX: Record<'muzzle' | 'tracer' | 'impactWall' | 'impactHit' | 'meleeSlash' | 'meleeHit' | 'monsterSlash' | 'deathPoof', VfxSpec> = {
+export const VFX: Record<'muzzle' | 'tracer' | 'impactWall' | 'impactHit' | 'meleeSlash' | 'meleeHit' | 'monsterSlash' | 'deathPoof' | 'itemDrop' | 'itemPickup' | 'heal', VfxSpec> = {
   // 총구 화염: 이펙트 원점은 바닥, 총구는 바닥에서 height(26)px 위 → (44, 66-26)
   muzzle: { file: 'muzzle', scale: 0.6, speed: 1, alpha: 1, pivot: { x: 44, y: 40 }, tint: 0xffffff },
   tracer: { file: 'tracer', scale: 0.6, speed: 1, alpha: 1, tint: 0xffffff },
@@ -31,6 +31,10 @@ export const VFX: Record<'muzzle' | 'tracer' | 'impactWall' | 'impactHit' | 'mel
   // v0.0.3 몬스터: 공격 궤적(판정 부채꼴과 같은 반경 36px·90°, 바닥 높이에 그림), 사망
   monsterSlash: { file: 'monster_slash', scale: 1, speed: 1, alpha: 0.95, tint: 0xffffff },
   deathPoof: { file: 'death_poof', scale: 0.6, speed: 1.2, alpha: 0.9, tint: 0xffffff },
+  // v0.0.4 아이템: 바닥 아이템 등장(금색, 작게), 획득(청록), 붕대 회복 (원점 = 바닥)
+  itemDrop: { file: 'item_drop', scale: 0.3, speed: 1.2, alpha: 0.9, tint: 0xffffff },
+  itemPickup: { file: 'item_pickup', scale: 0.35, speed: 1.3, alpha: 0.95, tint: 0xffffff },
+  heal: { file: 'heal', scale: 0.55, speed: 1.4, alpha: 0.9, tint: 0xffffff },
 };
 
 export const VFX_LIMITS = {

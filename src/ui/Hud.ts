@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { KEYS, KEY_LABELS } from '../config/GameSettings';
+import { ITEM_KEYS, KEYS, KEY_LABELS } from '../config/GameSettings';
+import { WEIGHT } from '../config/ItemSettings';
 import { DebugState, HudState } from '../debug/DebugState';
 
 const label = (k: keyof typeof KEYS) => KEY_LABELS[k] ?? KEYS[k];
@@ -18,6 +19,8 @@ export class Hud {
   private readonly devBadge: Phaser.GameObjects.Text;
   private readonly overlayBg: Phaser.GameObjects.Rectangle;
   private readonly overlayText: Phaser.GameObjects.Text;
+  private readonly weightText: Phaser.GameObjects.Text;
+  private readonly toastText: Phaser.GameObjects.Text;
 
   constructor(private readonly scene: Phaser.Scene, private readonly hud: HudState, private readonly debug: DebugState) {
     const style = { fontFamily: 'monospace', fontSize: '13px', color: '#e8e8e8', stroke: '#000000', strokeThickness: 3 };
@@ -31,6 +34,8 @@ export class Hud {
       .text(0, 8, 'DEV', { ...style, fontSize: '12px', color: '#1a1420', backgroundColor: '#ffd23f', padding: { x: 6, y: 2 }, strokeThickness: 0 })
       .setOrigin(1, 0)
       .setDepth(801);
+    this.weightText = scene.add.text(0, 0, '', { ...style, fontSize: '12px' }).setDepth(801);
+    this.toastText = scene.add.text(0, 0, '', { ...style, fontSize: '13px' }).setOrigin(0.5, 1).setDepth(801);
     this.overlayBg = scene.add.rectangle(0, 0, 10, 10, 0x000000, 0.55).setOrigin(0, 0).setDepth(950);
     this.overlayText = scene.add
       .text(0, 0, '', { ...style, fontSize: '20px', align: 'center', lineSpacing: 8 })
@@ -68,8 +73,23 @@ export class Hud {
       this.reloadText.setVisible(false);
     }
 
+    // 무게 (HP 막대 위). 페널티 단계면 색과 배율 표시
+    const kg = (g: number) => (g / 1000).toFixed(1);
+    this.weightText
+      .setText(`무게 ${kg(h.weightG)}/${kg(WEIGHT.baseG)}kg ${h.weightLabel}${h.overweight ? ' (이동 감소)' : ''}`)
+      .setColor(h.weightColor)
+      .setPosition(x, hpY - 22);
+
+    // 알림 (획득·실패 등)
+    const showToast = !!h.toast && performance.now() < h.toastUntil && !h.inventoryOpen;
+    this.toastText
+      .setVisible(showToast)
+      .setText(h.toast)
+      .setColor(h.toastKind === 'warn' ? '#ffb26a' : '#8fe39a')
+      .setPosition(width / 2, height - 64);
+
     this.hintText
-      .setText(`[${label('pause')}] 일시정지   [${label('toggleDevMode')}] 개발자 모드`)
+      .setText(`[${ITEM_KEYS.interact}] 줍기/조사   [${ITEM_KEYS.inventory}] 배낭   [${label('pause')}] 일시정지   [${label('toggleDevMode')}] 개발자 모드`)
       .setPosition(width / 2, height - 6);
     this.devBadge.setVisible(this.debug.devMode).setX(width - 8);
 

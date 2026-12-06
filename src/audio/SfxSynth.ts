@@ -4,7 +4,9 @@ import { AUDIO } from '../config/FeedbackSettings';
 export type SfxName =
   | 'shot' | 'dryFire' | 'reloadStart' | 'reloadDone' | 'reloadCancel'
   | 'hit' | 'wallHit' | 'melee' | 'meleeHit' | 'dash' | 'playerHurt' | 'destroyed' | 'enemyShot'
-  | 'monsterWindup' | 'monsterSwipe' | 'monsterDeath';
+  | 'monsterWindup' | 'monsterSwipe' | 'monsterDeath'
+  // v0.0.4 아이템·UI
+  | 'itemDrop' | 'pickup' | 'itemMove' | 'itemFail' | 'heal' | 'uiOpen' | 'uiClose';
 
 /**
  * 간단한 합성 효과음 (WebAudio). 외부 음원 파일을 쓰지 않으므로 사용 권한 문제가 없다.
@@ -104,6 +106,29 @@ export class SfxSynth {
       case 'monsterDeath':
         this.tone(t, 'sawtooth', 180, 60, 0.3, 0.25);
         this.noiseBurst(t + 0.05, 0.3, 'lowpass', 700, 0.8, 0.5);
+        break;
+      case 'itemDrop':
+        this.tone(t, 'triangle', 700, 1100, 0.06, 0.12);
+        break;
+      case 'pickup':
+        this.tone(t, 'square', 880, 880, 0.04, 0.1);
+        this.tone(t + 0.05, 'square', 1320, 1320, 0.06, 0.1);
+        break;
+      case 'itemMove':
+        this.noiseBurst(t, 0.03, 'bandpass', 1800, 3, 0.18);
+        break;
+      case 'itemFail':
+        this.tone(t, 'square', 220, 180, 0.08, 0.14);
+        break;
+      case 'heal':
+        this.tone(t, 'sine', 520, 780, 0.18, 0.2);
+        this.tone(t + 0.08, 'sine', 780, 1040, 0.16, 0.14);
+        break;
+      case 'uiOpen':
+        this.noiseBurst(t, 0.05, 'bandpass', 900, 2, 0.2);
+        break;
+      case 'uiClose':
+        this.noiseBurst(t, 0.04, 'bandpass', 700, 2, 0.16);
         break;
       case 'destroyed':
         this.noiseBurst(t, 0.35, 'lowpass', 900, 0.8, 0.8);

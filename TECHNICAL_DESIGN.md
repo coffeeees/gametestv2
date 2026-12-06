@@ -1,6 +1,6 @@
 # TECHNICAL_DESIGN — 기술 및 코드 구조
 
-> 최종 갱신: v0.0.2
+> 최종 갱신: v0.0.4
 
 ## 1. 기술 스택
 
@@ -25,7 +25,8 @@ npm run typecheck
 ```
 
 개발 서버(`npm run dev`)에서만 `window.__game` 으로 Phaser.Game 인스턴스에 접근할 수 있다. (프로덕션 빌드에는 노출되지 않음)
-(`__game.scene.getScene('GameScene').getTestHandles()` → player, stats, pistol, combat, projectiles, targets, feedback, camera, input, obstacles, hurtables, playerHurtable, monsters, nav, paths, debug)
+(`__game.scene.getScene('GameScene').getTestHandles()` → player, stats, pistol, combat, projectiles, targets, feedback, camera, input, obstacles, hurtables, playerHurtable, monsters, items, nav, paths, debug)
+(`items` = `ItemController`: `svc`(InventoryService), `view`, `crates`, `ui`, `target`, `lootEvents`, 개발 기능 메서드)
 
 ### 브라우저 검증 스크립트
 
@@ -36,7 +37,9 @@ npm run dev                                   # 다른 터미널에서
 node tests/browser/regression-v001.cjs        # v0.0.1 회귀 (이동 프레임, 조준=렌더, 줌·리사이즈, 충돌, Y 정렬) 20항목
 node tests/browser/combat-v002.cjs            # v0.0.2 전투 72항목 (사격·재장전·달리기·대시·근접·표적·HUD·개발자 모드·일시정지·누수·리사이즈·FPS)
 node tests/browser/review-v002.cjs            # v0.0.2 검수 지적 4건 회귀 23항목 (차폐, 비스듬한 벽 대시, 재장전 직전 V, 근접 모서리)
-node tests/browser/monster-v003.cjs           # v0.0.3 몬스터 65항목 (생성·배회·탐지·추적 포기·길찾기·공격 판정·피격·사망·재시작·개발 기능·누수·검수 지적 회귀)
+node tests/browser/monster-v003.cjs           # v0.0.3 몬스터 70항목 (생성·배회·탐지·추적 포기·길찾기·공격 판정·피격·사망·재시작·개발 기능·누수·검수 지적 회귀, v0.0.4 선행 검수 16절)
+node tests/browser/inventory-unit-v004.cjs    # v0.0.4 인벤토리 데이터 37항목 (페이지 안에서 InventoryService 직접 검증: 격자·회전·합치기·나누기·정리·무게·트랜잭션·드롭표)
+node tests/browser/inventory-v004.cjs         # v0.0.4 통합 52항목 (실제 키·마우스: 드롭·E 범위/시야·부분 획득·무게 실측·상자·입력 차단·드래그/회전/분할/메뉴·ESC·좌표·포커스·재시작·성능·누수)
 node tests/browser/perf-v003.cjs [URL] [초]   # 몬스터 1/10/30/50/100 FPS·AI 비용 측정 (PERF_OUT=파일 로 JSON 저장)
 ```
 
@@ -55,12 +58,13 @@ src/
 │  ├─ CombatSettings.ts        ★ 전투 수치 (HP/SP, 달리기, 대시, 권총, 근접, 투사체, 표적)
 │  ├─ FeedbackSettings.ts      ★ 연출 수치 (VFX 크기·속도·색, 풀 상한, 반동, 탄피, 흔들림, 음량)
 │  ├─ MonsterSettings.ts       ★ 몬스터·생성·길찾기·몬스터 연출 수치 (v0.0.3)
+│  ├─ ItemSettings.ts          ★ 아이템 정의·등급·배낭·무게 단계·상자·드롭표·상호작용·UI 수치 (v0.0.4)
 │  └─ GameConfig.ts            Phaser.Game 설정
 ├─ assets/
 │  ├─ AssetKeys.ts             텍스처/애니메이션 키, 스프라이트시트 레이아웃 규칙
 │  ├─ PixelPainter.ts          픽셀 단위 그리기 헬퍼, 시드 난수
 │  ├─ PlaceholderAssetFactory.ts  임시 텍스처·애니메이션 생성 (교체 지점)
-│  └─ placeholders/            임시 도트 그래픽 (캐릭터, 지형, drawCombat: 탄·탄피·표적, drawMonster: 변이체)
+│  └─ placeholders/            임시 도트 그래픽 (캐릭터, 지형, drawCombat: 탄·탄피·표적, drawMonster: 변이체, drawItems: 아이템 아이콘·보급 상자)
 ├─ scenes/
 │  ├─ BootScene.ts             VFX 시트 로드, 임시 에셋 생성 → GameScene + UIScene 시작
 │  ├─ GameScene.ts             월드, 전투 시스템 조립, 프레임 순서, 개발자 키
@@ -84,6 +88,12 @@ src/
 ├─ monsters/
 │  ├─ Mutant.ts                변이체: 상태 머신, 감지, 이동, 공격 판정, 피격·사망
 │  └─ MonsterManager.ts        생성 규칙, 충돌체, 무리 간격(공간 해시), 갱신 순서, 예고·HP 막대, 디버그 그리기
+├─ items/                      (v0.0.4)
+│  ├─ InventoryService.ts      아이템 데이터·컨테이너·바닥 아이템 상태와 모든 트랜잭션, 무결성 검사 (Phaser 의존 없음)
+│  ├─ Loot.ts                  드롭표·상자 내용물 굴림 (시드 난수)
+│  ├─ LootCrates.ts            보급 상자 지정·내용물 생성·표시
+│  ├─ WorldItemView.ts         바닥 아이템 표시(풀)·이름표·E 안내
+│  └─ ItemController.ts        조립: 상호작용 대상 선택·E/Tab·드롭·버리기 위치·사용·무게 배율·연출·개발 기능
 ├─ targets/
 │  ├─ TestTarget.ts            표적 4종 (일반/무한/넉백/자동 공격)
 │  └─ TargetManager.ts         배치, 자동 공격 발사, HP 막대, 리셋
@@ -102,7 +112,8 @@ src/
 │  └─ HitboxDebugView.ts       충돌·피격·근접 범위·투사체 표시
 └─ ui/
    ├─ Crosshair.ts             조준점
-   ├─ Hud.ts                   HP/SP, 탄창/∞, 재장전 진행, 일시정지·실패 표시
+   ├─ Hud.ts                   HP/SP, 탄창/∞, 재장전 진행, 무게, 알림, 일시정지·실패 표시
+   ├─ InventoryUI.ts           배낭·상자 창 (DOM 오버레이): 드래그·회전·분할·메뉴·툴팁·버리기 영역 (v0.0.4)
    └─ DebugOverlay.ts          디버그 패널
 public/assets/vfx/pixelfx/     PixelFX 에서 구운 시트(PNG+JSON), manifest.json, LICENSE, NOTICE.md
 tools/
@@ -115,6 +126,7 @@ tests/browser/                 Playwright 검증 스크립트
 
 - `BootScene` → PixelFX 시트 로드(`preload`), 임시 에셋·VFX 애니메이션 생성, `DebugState`·`HudState` 를 `game.registry` 에 등록 → `GameScene` 시작, `UIScene` 병렬 실행
 - `UIScene` 이 일시정지를 담당한다 (ESC, `game` BLUR 이벤트). 일시정지 = `scene.pause('GameScene')`, 재개 시 `GameScene.onResumeFromPause()` 로 쌓인 1회성 입력 폐기.
+- (v0.0.4) ESC 는 먼저 `GameScene.handleEscape()` → `InventoryUI.handleEscape()` 에 넘긴다: 드래그·팝업 취소 → 창 닫기 순으로 처리했으면 일시정지하지 않음. 일시정지 상태가 바뀌면 `GameScene.onPauseChanged()` → 인벤토리 창 조작 잠금·드래그 취소.
 - `UIScene` 은 별도 카메라(줌 1)를 가지므로 월드 줌과 무관하게 조준점/패널 크기가 고정된다.
 
 `GameScene` 한 프레임 (Phaser 3.90 `Systems.step`: `PRE_UPDATE` → `UPDATE` → `Scene.update()` → `POST_UPDATE` → 렌더):
@@ -126,8 +138,9 @@ tests/browser/                 Playwright 검증 스크립트
 4. `lateUpdate()` (`POST_UPDATE`)
    1. 카메라 스크롤 계산 (+ 흔들림 오프셋) → 포인터 월드 좌표 → 조준각
    2. `PlayerCombat.afterPhysics()` — 대시 진행·조기 종료, 재장전 타이머, 근접/재장전/사격
-   3. 표적 갱신 (자동 공격 발사) → 몬스터 갱신 (무리 간격 → 개체별 AI·공격 판정 → 사망 개체 제거 → 경로 요청 처리 → 예고·디버그 그리기) → 피격 대상 목록 동기화 → 투사체 이동·판정
-   4. 플레이어 표시, 연출 갱신, 디버그 그리기, 수치·HUD 기록
+   3. 표적 갱신 (자동 공격 발사) → 몬스터 갱신 (무리 간격 → 개체별 AI·공격 판정 → 사망 개체 드롭 이벤트(1회) → 사망 개체 제거 → 경로 요청 처리 → 예고·디버그 그리기) → 피격 대상 목록 동기화 → 투사체 이동·판정
+   4. (v0.0.4) `ItemController.update()` — Tab/E, 상자 거리 자동 닫기, 바닥 아이템 표시 동기화·등장 연출, 이름표, 상호작용 대상 선택·안내, 무게 배율 → `PlayerCombat`, 입력 차단 플래그, 창 갱신. 무게 배율·입력 차단은 다음 프레임 `beforePhysics`·`afterPhysics` 부터 반영된다 (창을 연 프레임의 이동·행동은 이미 처리된 뒤이므로 1프레임 지연)
+   5. 플레이어 표시, 연출 갱신, 디버그 그리기, 수치·HUD 기록
 5. 렌더 — `Camera.preRender()` 가 스크롤 정수화·경계 처리 후 그리기
 
 - `dt` 는 `MAX_FRAME_MS`(50ms) 로 상한을 둔다. 탭 전환 등으로 긴 프레임이 와도 타이머가 한 번에 크게 진행되지 않는다.
@@ -350,6 +363,21 @@ PixelFX 에 탑다운용 해당 효과가 없거나 게임 상태와 직접 연�
 | `PATHFINDING` | 재탐색 간격, 프레임당 경로 수, A* 확장 상한, 실패 후 재시도, 막힘 판정, 경유점 도달 거리, 직선 여유 |
 | `MONSTER_FX` | 예고 색·투명도, 발동 강조 시간, HP 막대, 피격 점멸 |
 
+### `src/config/ItemSettings.ts` (v0.0.4)
+
+| 객체 | 내용 |
+|---|---|
+| `RARITY`, `CATEGORY_LABEL` | 등급 이름·색, 분류 이름 |
+| `ITEM_DEFS`, `ITEM_IDS` | 아이템 정의 (id·이름·설명·분류·등급·크기 w×h·무게 g·최대 겹침·아이콘 키·사용 효과). 정렬 순서 = `ITEM_IDS` 순서 |
+| `BACKPACK` | 배낭 6×5 |
+| `WEIGHT` | 기준 25000g, 한도 37500g, 단계별 이동/달리기 SP 배율·색 |
+| `CRATES` | 보급 상자 수 5, 4×3, 시드, 스폰 최소 거리·상호 간격, 내용물 표 |
+| `MONSTER_LOOT` | 드롭 시드·드롭표 |
+| `INTERACT` | 상호작용 48px, 상자 자동 닫힘 56px, 이름표 96px·최대 6개 |
+| `WORLD_DROP` | 흩뿌림 반경, 버리기 고리, 장애물 여유, 아이콘 크기, 최대 300개 |
+| `INVENTORY_UI` | 칸 44px, 알림 시간, 드래그 시작 거리 |
+| `ITEM_DEV` | 개발 지급 목록, 드롭 생성 수 10/100 |
+
 ### `src/config/FeedbackSettings.ts`
 
 `VFX`(효과별 크기·속도·투명도·pivot·색), `VFX_LIMITS`, `RECOIL`, `CASING`, `AFTERIMAGE`, `HIT_FLASH`, `DAMAGE_NUMBER`, `SHAKE`(사격 1px·근접 2px·피격 3px), `AUDIO`(음량 0.35, 동시 16음), `FEEDBACK_DEFAULTS`
@@ -379,6 +407,18 @@ PixelFX 에 탑다운용 해당 효과가 없거나 게임 상태와 직접 연�
 
 - F7: 플레이어가 살아 있으면 플레이어만 리셋 (개발자 모드), 실패 상태(HP 0)면 개발자 모드와 무관하게 **씬 전체 재시작** (몬스터·표적·투사체·연출·타이머 초기화, `DebugState` 설정은 유지)
 - 디버그 패널(F1)에 몬스터 수(살아 있는 수·전체·선택 수), AI/무적 상태, 상태별 개체 수, AI 갱신·경로 계산 시간, 경로 대기열 추가
+
+v0.0.4 아이템 (개발자 모드, 인벤토리 창이 닫혀 있을 때만):
+
+| 키 | 기능 |
+|---|---|
+| I | 테스트 아이템 지급 (고철 20·부품 2·목재 4·결정 2·붕대 3, 들어가는 만큼) |
+| O / P | 커서 주변에 무작위 아이템 10 / 100개 드롭 |
+| K | 배낭 비우기 |
+| L | 보급 상자 초기화 (비우고 같은 시드로 다시 생성) |
+| J | 바닥 아이템 전부 제거 |
+
+- 디버그 패널: 배낭 무게(kg)·단계·점유 칸·보관함 수, 바닥 아이템 수(표시 오브젝트 수)·드롭 이벤트 수·트랜잭션 성공/거부 수·무결성 (`OK` 또는 위반 내용, 상태가 바뀐 경우에만 전체 검사)
 
 ## 11. 성능 메모
 
@@ -416,6 +456,17 @@ PixelFX 에 탑다운용 해당 효과가 없거나 게임 상태와 직접 연�
 - 배치 시나리오의 최저 FPS 12~30 은 6초 중 1~3프레임의 단발 지연 (헤드리스 환경 특성 추정, 반복 시 위치가 바뀜).
 - 누수: 100마리 생성·제거·사망 10회 반복, 씬 재시작 5회 후 오브젝트·물리 바디·충돌체·리스너 수 동일 (`monster-v003.cjs` 14). VFX 스프라이트 풀만 상한(48) 안에서 필요 시 늘어남.
 
+### 11.2 아이템 (v0.0.4, `inventory-v004.cjs` K, `perf-v003.cjs` 재측정)
+
+같은 환경 (헤드리스 Chromium 158, SwiftShader, CPU 4코어, 1280×720, 기본 줌 2).
+
+- 바닥 아이템 0개 → 100개 (플레이어 바로 옆, 이름표 6개 표시): 평균 60.0 → 59.5FPS, p99 16.8 → 16.8ms
+  - 처음 측정에서 100개일 때 56.0FPS (p99 33.4ms) 였다. 원인은 이름표 `Text.setColor()` 를 매 프레임 호출해 6개 글자 텍스처를 매 프레임 다시 그린 것 → 글자·색이 바뀔 때만 갱신하도록 수정
+- 바닥 아이템 표시는 아이콘+표식 2개 Image 를 풀링. 100개 줍기·버리기·생성 3회 반복 후 표시 오브젝트 수 증가 없음
+- 상자 창 열기/닫기 50회: 평균 0.43ms/회, DOM 노드 증가 없음. 장면 재시작 8회: 표시 오브젝트·DOM 노드·인벤토리 루트 수 일정
+- 몬스터 수별 성능 (`perf-v003.cjs`, v0.0.4 코드): 배치 1~100마리 59.5~60.0FPS. 교전 1/10/30/50/100마리 60.0/57.3/46.7/40.2/35.6FPS (v0.0.3 검수 반영 후 60.0/52.0/40.8/38.7/29.5) — 아이템 연동으로 인한 저하 없음. 교전 측정은 무적 모드라 몬스터가 죽지 않아 드롭이 생기지 않는다. 측정 편차가 커서(재측정 ±4FPS) 향상으로 해석하지 않는다
+- 인벤토리 트랜잭션은 상태 전체 복사 + 전체 검사 (배낭 30칸·상자 5개·바닥 최대 300개 규모에서 문제 없음). 바닥 아이템이 수천 개로 늘면 검사 범위 축소 필요
+
 ## 12. 몬스터 AI 구조 (v0.0.3)
 
 ### 12.1 갱신 순서와 책임
@@ -448,8 +499,10 @@ PixelFX 에 탑다운용 해당 효과가 없거나 게임 상태와 직접 연�
 
 ### 12.3 공격 판정 (`Mutant.strike`)
 
-- 판정 조건: 플레이어 생존 && `isHittable()` (대시 무적이면 false) && `circleInFan(몬스터 발, 고정 방향, 반각 45°, 36px, 플레이어 발, 몸 반경 9)` && 몬스터 발→플레이어 발 시야 (장애물 너머 불가)
-- 위치는 **판정 순간**의 플레이어 발. 방향은 준비 시작 순간 고정.
+- 판정 조건 (v0.0.4): 플레이어 생존 && `isHittable()` (대시 무적이면 false) && `pointInFan(공격 원점, 고정 방향, 반각 45°, 36px, 플레이어 발 중심)` && 공격 원점→플레이어 발 시야 (장애물 너머 불가)
+- **공격 원점(`attackX/Y`)과 방향은 준비 시작 순간 고정**. 플레이어 위치는 **판정 순간**의 발 중심. 예고 부채꼴·디버그 부채꼴도 같은 원점으로 그리므로 "화면의 예고 안 = 피해" 가 정확히 일치한다 (`monster-v003.cjs` 16: 2019개 격자점 전수 비교 불일치 0).
+- v0.0.3 까지는 `circleInFan(…, 몸 반경 9)` 라 예고 반경 36px 밖 최대 45px 까지 피해가 들어갔다 (v0.0.4 선행 검수 P1-b).
+- 판정 시 플레이어가 죽으면 `ctx.playerAlive = false` 로 즉시 갱신 → 같은 프레임의 다음 몬스터들은 공격 단계로 들어가지 않고 정지 처리 (P1-a).
 - 피해는 `PlayerHurtable.applyDamage` 1회 (무적 모드면 0 이 적용됨). 판정 결과는 `lastAttack` 에 기록 (디버그 표시·테스트용).
 - 예고 부채꼴(`drawOverlay`)·디버그 부채꼴·할퀴기 VFX(`monster_slash`) 는 모두 같은 `MUTANT.attackRange`·`attackArcDeg` 로 그린다.
 
@@ -468,6 +521,56 @@ PixelFX 에 탑다운용 해당 효과가 없거나 게임 상태와 직접 연�
 - Arcade 충돌로 몸끼리 통과하지 않는다. 다만 여러 개체가 한 번에 깊이 겹치면 Arcade 가 분리하지 못하므로 두 단계 보조를 둔다:
   - 이동 중: 22px 안 이웃에서 멀어지는 조향을 이동 방향에 섞음 (가중치 0.8, 원래 속도 이하로 제한)
   - 겹침 해소 (이동·정지 상태 무관): 몸(16×10)이 실제로 겹친 이웃이 있으면, 이웃 방향 × 겹친 깊이를 합한 벡터 쪽으로 ① 파고드는 속도 성분을 제거하고 ② `overlapPushSpeed + 깊이 × overlapPushPerPx` (40 + 25/px, 상한 160px/s) 로 떨어짐. 깊게 겹칠수록 뒤에서 미는 추적 개체(110px/s)보다 강해진다. 위치를 직접 옮기지 않으므로 벽은 Arcade 충돌로 그대로 막힌다
-  - 공격 준비 중인 개체도 겹침 해소로 조금 밀릴 수 있다. 판정·예고는 현재 발 위치 기준이라 서로 일치한다
+  - (v0.0.4) 공격 준비 중인 개체는 `body.pushable = false` + 겹침 해소 생략 → 다른 몸에 밀리지 않아 예고 위치가 고정된다 (벽 충돌은 그대로). 대신 몸이 `windupMaxOverlap`(3px) 넘게 겹친 상태에서는 공격 준비를 시작하지 않는다 (둘 다 준비에 들어가 서로 밀지 못하고 겹친 채 굳는 것 방지). 측정: 30마리 교전 94회 공격에서 준비 중 이동 최대 14.76px → 0px
 - 측정 (`monster-v003.cjs` 15): 30마리가 한 플레이어를 둘러싼 교전, 배치 위상 5종 × 60/30fps, 각 6초 → 같은 쌍의 4px 초과 겹침 지속 최장 0초, 순간 최대 약 2~4px, 장애물 겹침 0
   - 검수 반영 전(정지 중에만 40px/s 해소): 같은 조건에서 최장 1.7초 (30fps), 순간 최대 약 9.9px. 해소 보조가 전혀 없을 때는 약 9.9px 겹침이 234프레임 지속
+
+## 13. 아이템·인벤토리 구조 (v0.0.4)
+
+### 13.1 책임 분리
+
+| 계층 | 파일 | 역할 |
+|---|---|---|
+| 데이터 | `items/InventoryService.ts` | 유일한 상태 소유자. 컨테이너(배낭·상자)·아이템 묶음·바닥 아이템·장부(아이템별 기대 총량). 모든 변경은 트랜잭션. Phaser·DOM 의존 없음 (단위 테스트가 페이지 안에서 직접 import) |
+| 표시 | `items/WorldItemView.ts`, `items/LootCrates.ts`(표시 부분), `ui/InventoryUI.ts`, `ui/Hud.ts` | 서비스 상태(`version`)가 바뀌면 다시 그림. 상태를 직접 바꾸지 않음 |
+| 조립·입력 | `items/ItemController.ts` | E/Tab, 상호작용 대상, 몬스터 사망 → 드롭, 버리기 위치 탐색, 붕대 사용 대상, 무게 → 이동 배율, 연출, 개발 기능 |
+
+- 아이템 정의(`ItemDef`, 설정)와 개별 아이템(`ItemStack {instanceId, itemId, qty, containerId, x, y, rotated}`) 분리. 바닥 아이템은 `WorldDrop {id, itemId, qty, x, y}`.
+- 위치의 유일성: 하나의 `instanceId` 는 한 컨테이너의 `stacks` 에만 존재. 바닥으로 가면 묶음이 사라지고 `WorldDrop` 이 생긴다 (반대도 동일). 장면마다 새 서비스 (전역 상태 없음).
+
+### 13.2 트랜잭션
+
+`tx(requested, fn)`: ① 바쁨 플래그 확인 (재진입 시 `busy` 거부) ② 상태 깊은 복사 ③ 복사본에 `fn` 실행 ④ `checkState` 전체 검사 ⑤ 통과하면 복사본으로 교체·`version++`·`commits++`, 실패하면 버리고 `rejects++`.
+
+`checkState` 검사 항목: ID 고유(묶음·바닥 전체), 컨테이너 경계, 칸 겹침, 수량 1 ~ 최대 겹침, 배낭 무게 ≤ 37500g, 바닥 아이템 수량·좌표 유효, **장부 = 실제 총량** (생성(지급·드롭)·소모(사용)·삭제(개발 기능)만 장부를 바꿈 → 이동·합치기·나누기·버리기·줍기·정리에서 수량이 새거나 복제되면 즉시 거부).
+
+| 조작 | 규칙 |
+|---|---|
+| `move` | 빈 자리면 이동(일부 수량이면 새 묶음 생성), 같은 아이템 1묶음과 겹치면 합치기(남는 수량은 원래 자리), 그 외 겹침은 `occupied` 거부. 배낭으로 들어올 때 무게 한도 검사 |
+| `quickMove` / `takeAll` / `pickupDrop` / `grant` | `autoInsert`: 무게 허용량 계산 → 같은 아이템 묶음 채우기 → 빈 자리(행 우선, 회전 안 함 → 회전) → 부분 성공 허용 (`moved < requested`, 사유 기록) |
+| `split` | 1 ≤ 수량 < 원래 수량. 지정 위치 또는 첫 빈 자리 |
+| `sort` | 합치기 → 넓이 내림차순 → `ITEM_IDS` 순서 → 수량 → ID → 행 우선 배치(회전 안 함 → 회전). 전부 배치될 때만 반영 |
+| `discard` | 호출자가 찾은 월드 위치(없으면 `no_world_spot`)에 `WorldDrop` 생성. 최대 300개 |
+| `use` | 대상 상태(사망·최대 HP)는 트랜잭션 전에 검사, 트랜잭션은 1개 소모만, 커밋된 뒤 회복 적용 → 소모 없이 회복되거나 회복 없이 소모되는 경우 없음 |
+
+### 13.3 몬스터 드롭 1회 보장
+
+`MonsterManager.update` 에서 개체 갱신 직후 `!m.alive && !m.lootDropped` 이면 `lootDropped = true` 로 바꾸고 `onDeath` 를 한 번 부른다 (사망 원인·피해 횟수와 무관). `deathEvents` 로 횟수 확인.
+
+### 13.4 상호작용 대상
+
+매 프레임 `ItemController.findTarget(발 위치)` 한 번 계산: 바닥 아이템(점까지 거리)·보급 상자(상자 사각형의 가장 가까운 점까지 거리) 중 48px 이내 + 시야(상자는 자기 사각형을 제외한 `hasLineOfSightExcept`) → 거리 최소, 같으면 id 순. 안내 문구와 E 처리가 같은 결과(`target`)를 쓴다.
+
+### 13.5 인벤토리 UI (DOM 오버레이)
+
+- 게임 캔버스 부모(`#game`) 위에 절대 위치 DOM. Phaser 캔버스와 별개라 월드 줌·UI 카메라와 무관.
+- 좌표: 드롭 위치는 격자 요소의 **실제 화면 사각형**(`getBoundingClientRect`)과 열 수로 칸 크기를 계산 → 창 크기 변경·작은 창 축소(`transform: scale`)·브라우저 배율과 무관하게 정확.
+- 드래그는 놓기 전까지 서비스를 건드리지 않는다 (미리보기는 `previewPlace` 읽기 전용) → 취소·ESC·포커스 상실 시 상태 변화 없음.
+- 입력 차단: 창 루트에서 마우스 이벤트 전파 중지 + 창이 열린 동안 `PlayerCombat.inputBlocked` (사격 입력은 매 프레임 소비만 하고 무시) + 개발자 키 무시 + 닫을 때 `InputController.clearTransient()`. Tab·E·R 은 Phaser 키 캡처로 브라우저 기본 동작(포커스 이동) 방지.
+- 아이콘은 Phaser 텍스처를 `textures.getBase64()` 로 1회 변환해 `<img>` 로 표시 (런타임 외부 리소스 없음).
+- 장면 종료 시 `ItemController.destroy()` → UI DOM·스타일·창 리스너 제거, `monsters.onDeath` 해제, E/Tab 키 제거. 표시 오브젝트는 표시 목록이 먼저 파괴하므로 상태만 비운다.
+
+### 13.6 연출
+
+- VFX (PixelFX 파이프라인으로 구움, `tools/bake-pixelfx.mjs`): `item_drop` (collect-burst 금색, 드롭 생성), `item_pickup` (collect-burst 청록, 줍기), `heal` (holy/heal, 붕대). `FeedbackSettings.VFX.itemDrop/itemPickup/heal`
+- SFX (WebAudio 합성): `itemDrop`, `pickup`, `itemMove`, `itemFail`, `heal`, `uiOpen`, `uiClose`

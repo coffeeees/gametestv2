@@ -84,6 +84,7 @@ export const KEYS = {
   reload: 'R',
   melee: 'V',
   pause: 'ESC',
+  // ---- v0.0.4 아이템 (E·Tab 은 ItemController 가 직접 등록) ----
   // ---- 개발자 모드 ----
   toggleDevMode: 'BACKTICK',
   toggleOverlay: 'F1',
@@ -111,7 +112,17 @@ export const KEYS = {
   toggleDetectView: 'T',
   toggleAttackView: 'Y',
   togglePathView: 'U',
+  // ---- 개발자 모드: 아이템 (v0.0.4) ----
+  devGrantItems: 'I',
+  devSpawnDrops: 'O',
+  devSpawnDropsMany: 'P',
+  devClearBackpack: 'K',
+  devResetCrates: 'L',
+  devClearDrops: 'J',
 } as const;
+
+/** 아이템 상호작용 키 (표시·안내용. 실제 등록은 ItemController) */
+export const ITEM_KEYS = { interact: 'E', inventory: 'Tab' } as const;
 
 /** 화면에 표시할 키 이름 */
 export const KEY_LABELS: Partial<Record<keyof typeof KEYS, string>> = {

@@ -46,6 +46,17 @@ export interface DebugStats {
   pathQueue: number;
   pathMs: number;
   monsterMs: number;
+  // v0.0.4
+  invWeightG: number;
+  invTier: string;
+  invCells: string;
+  worldDrops: number;
+  dropDisplays: number;
+  containers: number;
+  invCommits: number;
+  invRejects: number;
+  integrity: string;
+  lootEvents: number;
 }
 
 export class DebugState {
@@ -71,6 +82,7 @@ export class DebugState {
     moveState: '', invulnerable: false, meleeCooldown: 0, fireCooldown: 0, projectiles: 0, enemyProjectiles: 0,
     vfxSprites: 0, casings: 0, afterimages: 0, damageNumbers: 0, targetsAlive: 0, targetsTotal: 0,
     monstersAlive: 0, monstersTotal: 0, monsterStates: '', pathQueue: 0, pathMs: 0, monsterMs: 0,
+    invWeightG: 0, invTier: '', invCells: '', worldDrops: 0, dropDisplays: 0, containers: 0, invCommits: 0, invRejects: 0, integrity: '', lootEvents: 0,
   };
 
   constructor(devMode: boolean, overlayVisible: boolean, hitboxVisible: boolean) {
@@ -102,6 +114,17 @@ export class HudState {
   reloadProgress = 0;
   failed = false;
   paused = false;
+  // v0.0.4
+  inventoryOpen = false;
+  weightG = 0;
+  weightLabel = '';
+  weightColor = '#e8e8e8';
+  /** 무게 페널티 단계면 true (HUD 강조) */
+  overweight = false;
+  toast = '';
+  toastKind: 'ok' | 'warn' = 'ok';
+  /** performance.now() 기준 만료 시각 */
+  toastUntil = 0;
 }
 
 /** 씬 간 공유 키 (game.registry) */

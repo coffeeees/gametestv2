@@ -25,6 +25,15 @@ export const TextureKeys = {
   // v0.0.3
   mutant: 'tex_mutant',
   mutantDead: 'tex_mutant_dead',
+  // v0.0.4 아이템 (아이콘 키는 ItemSettings.ITEM_DEFS[].icon 과 같다)
+  itemScrap: 'item_scrap',
+  itemMechanicalParts: 'item_mechanical_parts',
+  itemWood: 'item_wood',
+  itemAnomalyCrystal: 'item_anomaly_crystal',
+  itemBandage: 'item_bandage',
+  dropMarker: 'tex_drop_marker',
+  supplyCrate: 'tex_supply_crate',
+  supplyCrateOpen: 'tex_supply_crate_open',
 } as const;
 
 export const AnimKeys = {
