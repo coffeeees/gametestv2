@@ -66,14 +66,20 @@ src/
 - `BootScene` → 임시 에셋 생성, `DebugState` 를 `game.registry` 에 등록 → `GameScene` 시작, `UIScene` 병렬 실행
 - `UIScene` 은 별도 카메라(줌 1)를 가지므로 월드 줌과 무관하게 조준점/패널 크기가 고정된다.
 
-`GameScene` 한 프레임:
+`GameScene` 한 프레임 (Phaser 3.90 `Systems.step`: `PRE_UPDATE` → `UPDATE` → `Scene.update()` → `POST_UPDATE` → 렌더):
 
-1. `update()` — 디버그 키 처리, 입력 → `Player.applyMovement()` (속도 설정)
-2. Arcade Physics — 이동, 정적 충돌체와 분리
-3. `lateUpdate()` (`POST_UPDATE`) — 카메라 스크롤 계산 → 포인터 월드 좌표 → 조준각 → 애니메이션/깊이/무기 자세 → 디버그 그리기 → 수치 기록
+0. (씬 단계 이전) Input Manager 가 키보드 이벤트 큐를 처리 → 이번 프레임 키 상태 확정
+1. `beforePhysics()` (`PRE_UPDATE`) — 입력 → `Player.applyMovement()` (속도 설정)
+2. Arcade Physics (`UPDATE`) — 이동, 정적 충돌체와 분리
+3. `update()` — 디버그 키 처리 (패널/히트박스 토글, 줌)
+4. `lateUpdate()` (`POST_UPDATE`) — 카메라 스크롤 계산 → 포인터 월드 좌표 → 조준각 → 애니메이션/깊이/무기 → 디버그 그리기 → 수치 기록
+5. 렌더 — `Camera.preRender()` 가 스크롤 정수화·경계 처리 후 그리기
 
-카메라 스크롤을 렌더 전에 직접 계산하므로, 같은 프레임 안에서 조준 월드 좌표가 정확하다.
-(Phaser `startFollow` 는 렌더 단계에서 스크롤을 갱신하므로 조준 계산이 1프레임 늦어진다.)
+- Arcade Physics 는 `UPDATE` 이벤트에서 계산되어 `Scene.update()` 보다 **먼저** 실행된다.
+  이동 속도를 `update()` 에서 설정하면 키를 누른 첫 프레임에는 움직이지 않고 놓은 프레임에 한 번 더 움직이므로,
+  속도 설정은 반드시 `PRE_UPDATE` 에서 한다.
+- 카메라 스크롤을 렌더 전에 직접 계산하므로, 같은 프레임 안에서 조준 월드 좌표가 정확하다.
+  (Phaser `startFollow` 는 렌더 단계에서 스크롤을 갱신하므로 조준 계산이 1프레임 늦어진다.)
 
 ## 5. 핵심 설계
 
@@ -105,6 +111,10 @@ src/
 ### 5.5 카메라
 
 - 지수 보간: `t = 1 − (1 − lerp)^(dt / 16.67ms)` → 프레임레이트와 무관하게 동일한 추적감
+- **스크롤 정수화 일치**: `roundPixels` 카메라의 `preRender()` 는 `scroll = clamp(floor(scroll))` 을 적용하고 그 값을 다시 `scrollX/Y` 에 기록한다.
+  - 보간은 내부 실수 스크롤(`smoothX/Y`)로 계산한다. 정수화된 값에서 보간을 이어가면 1px 미만 이동이 버려져 카메라가 대상에 수렴하지 못한다.
+  - 카메라에는 `preRender()` 를 거쳐도 변하지 않는 렌더링 스크롤(`clamp(floor(clamp(floor(v))))`)만 기록한다.
+  - `screenToWorld()` 는 렌더링 스크롤과 `preRender()` 의 변환식(`floor(x + originX + 0.5)`, 줌)을 그대로 사용한다 → 조준 좌표 = 실제 렌더링 기준 포인터 좌표
 - `camera.setBounds(맵)` + 스크롤 클램프
 - 최소 줌 = `max(화면폭/맵폭, 화면높이/맵높이)` — 줌 아웃이나 창 확대 시에도 맵 외부가 보이지 않음
 - 창 크기 변경(`Scale RESIZE` 이벤트) 시 카메라 크기·최소 줌 재계산

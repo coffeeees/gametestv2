@@ -12,10 +12,14 @@ import { SceneKeys } from './SceneKeys';
 /**
  * 월드 씬: 맵, 플레이어, 카메라.
  *
- * 프레임 순서
- *  1) update()        : 입력 → 플레이어 속도 설정
- *  2) Arcade Physics  : 이동 + 충돌 분리 (Phaser 내부)
- *  3) lateUpdate()    : 카메라 → 조준 → 애니메이션/깊이/무기 → 디버그
+ * 프레임 순서 (Phaser 3.90 Systems.step: PRE_UPDATE → UPDATE → Scene.update() → POST_UPDATE)
+ *  1) beforePhysics() [PRE_UPDATE]  : 입력 → 플레이어 속도 설정 (물리 계산 이전)
+ *  2) Arcade Physics  [UPDATE]      : 이동 + 충돌 분리 (Phaser 내부)
+ *  3) update()                      : 디버그 키 (토글/줌)
+ *  4) lateUpdate()    [POST_UPDATE] : 카메라 → 조준 → 애니메이션/깊이/무기 → 디버그
+ *
+ * Arcade Physics 는 UPDATE 이벤트에서 계산되어 Scene.update() 보다 먼저 실행된다.
+ * 속도를 update() 에서 설정하면 한 프레임 늦게 반영되므로 반드시 PRE_UPDATE 에서 설정한다.
  */
 export class GameScene extends Phaser.Scene {
   private inputCtl!: InputController;
@@ -59,15 +63,21 @@ export class GameScene extends Phaser.Scene {
     this.hitboxView = new HitboxDebugView(this);
     this.hitboxView.setEnabled(this.debug.hitboxVisible);
 
+    this.events.on(Phaser.Scenes.Events.PRE_UPDATE, this.beforePhysics, this);
     this.events.on(Phaser.Scenes.Events.POST_UPDATE, this.lateUpdate, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.events.off(Phaser.Scenes.Events.PRE_UPDATE, this.beforePhysics, this);
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.lateUpdate, this);
     });
   }
 
+  /** 물리 계산 이전: 이번 프레임 입력을 이번 프레임 이동에 반영 */
+  private beforePhysics(): void {
+    this.player.applyMovement(this.inputCtl.getMoveVector());
+  }
+
   update(): void {
     this.handleDebugKeys();
-    this.player.applyMovement(this.inputCtl.getMoveVector());
   }
 
   private lateUpdate(_time: number, delta: number): void {
