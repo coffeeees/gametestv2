@@ -27,6 +27,7 @@ npm run dev
 ```bash
 node tests/browser/regression-v001.cjs
 node tests/browser/combat-v002.cjs
+node tests/browser/review-v002.cjs
 ```
 
 문서: [GAME_DESIGN](GAME_DESIGN.md) · [TECHNICAL_DESIGN](TECHNICAL_DESIGN.md) · [CHANGELOG](CHANGELOG.md) · [UNIMPLEMENTED](UNIMPLEMENTED.md)

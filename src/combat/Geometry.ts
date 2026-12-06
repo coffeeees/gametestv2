@@ -52,9 +52,22 @@ export function angleDiff(a: number, b: number): number {
   return d;
 }
 
+/** 점 (px,py) 와 선분 (ax,ay)→(bx,by) 의 최단 거리 */
+export function pointSegmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const len2 = vx * vx + vy * vy;
+  let t = len2 > 0 ? ((px - ax) * vx + (py - ay) * vy) / len2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+}
+
 /**
  * 원(cx,cy,r)이 부채꼴(중심 ox,oy / 방향 angle / 반각 halfArc / 반경 range)과 겹치는지.
- * 거리는 원 반경만큼, 각도는 원이 보이는 각(asin(r/d))만큼 여유를 둔다.
+ * 원 중심에서 부채꼴 영역까지의 정확한 최단 거리가 r 이하이면 겹친다 (halfArc ≤ π).
+ *  - 중심이 부채꼴 안: 거리 0
+ *  - 각도 범위 안, 반경 밖: 호까지의 거리 d − range
+ *  - 그 외: 두 경계 반지름 선분(원점 → 호 끝점)까지의 거리 중 작은 값
  */
 export function circleInFan(
   ox: number, oy: number, angle: number, halfArc: number, range: number,
@@ -65,6 +78,12 @@ export function circleInFan(
   const d = Math.hypot(dx, dy);
   if (d > range + r) return false;
   if (d <= r) return true;
-  const slack = Math.asin(Math.min(1, r / d));
-  return Math.abs(angleDiff(Math.atan2(dy, dx), angle)) <= halfArc + slack;
+  const inAngle = Math.abs(angleDiff(Math.atan2(dy, dx), angle)) <= halfArc;
+  if (inAngle) return d - range <= r;
+  let dist = Infinity;
+  for (const side of [-1, 1]) {
+    const a = angle + side * halfArc;
+    dist = Math.min(dist, pointSegmentDistance(dx, dy, 0, 0, Math.cos(a) * range, Math.sin(a) * range));
+  }
+  return dist <= r;
 }

@@ -61,7 +61,7 @@ export interface ProjectileLook {
 /**
  * 투사체: 물리 바디 없이 매 프레임 "이동 구간(선분)" 으로 판정한다.
  *  - 정적 장애물: 바닥 평면 선분 vs 발판 사각형
- *  - 피격 대상: 화면상 선분(높이만큼 위) vs 몸통 사각형
+ *  - 피격 대상: 화면상 선분(높이만큼 위) vs 몸통 사각형, 단 맞은 지점(바닥)→대상 발 사이가 장애물에 막히면 제외 (차폐)
  *  - 가장 먼저 닿는 것 하나에서 종료 (관통 없음)
  * 스프라이트는 풀에서 재사용한다.
  */
@@ -138,7 +138,7 @@ export class ProjectileSystem {
         if (h.faction === p.faction || !h.isHittable() || p.hitIds.has(h.hurtId)) continue;
         const r = h.getHurtRect(this.tmpRect);
         const t = segmentVsRect(p.x, p.y - H, x1, y1 - H, r, R);
-        if (t >= 0 && t < bestT) {
+        if (t >= 0 && t < bestT && !this.occluded(p.x + (x1 - p.x) * t, p.y + (y1 - p.y) * t, h)) {
           bestT = t;
           bestTarget = h;
         }
@@ -171,6 +171,20 @@ export class ProjectileSystem {
       this.syncSprite(p);
     }
     this.compact();
+  }
+
+  /**
+   * 차폐 검사: 몸통은 화면상 위치로 맞았지만, 그 지점(바닥 평면)과 대상의 발 사이에 장애물이 있으면
+   * 대상은 장애물 뒤에 있는 것이므로 맞지 않는다 (예: 나무 뒤 표적을 나무 앞쪽에서 쏜 경우).
+   * 끝점이 장애물 가장자리에 정확히 닿는 경우를 차폐로 보지 않도록 발 0.5px 앞에서 끝낸다.
+   */
+  private occluded(hx: number, hy: number, h: Hurtable): boolean {
+    const dx = h.feetX - hx;
+    const dy = h.feetY - hy;
+    const len = Math.hypot(dx, dy);
+    if (len <= 0.5) return false;
+    const k = (len - 0.5) / len;
+    return !this.obstacles.hasLineOfSight(hx, hy, hx + dx * k, hy + dy * k);
   }
 
   /** 모든 투사체 제거 (표적 초기화·장면 종료) */

@@ -41,6 +41,16 @@ export interface MeleeRecord {
 }
 
 /**
+ * 대시 방향 성분 c 인 축에서, 한 스텝 기대 이동량(c × step) 대비 실제 이동량 moved 가 blockedRatio 미만이면 막힘.
+ * 성분이 작은 축(벽과 거의 평행)은 판정하지 않는다.
+ */
+function axisBlocked(c: number, step: number, moved: number): boolean {
+  if (Math.abs(c) < DASH.axisBlockMinComponent) return false;
+  const expected = c * step;
+  return moved * Math.sign(expected) < Math.abs(expected) * DASH.blockedRatio;
+}
+
+/**
  * 플레이어 전투 상태와 행동 우선순위.
  *
  * 프레임 내 처리
@@ -74,8 +84,26 @@ export class PlayerCombat {
   private dashJustStarted = false;
   /** 이번 프레임 실제 물리 스텝 수 (World.stepsLastFrame 은 스텝 없는 프레임에 0 으로 초기화되지 않아 직접 센다) */
   private physicsSteps = 0;
-  private readonly onWorldStep = () => {
+  /** 물리 스텝 직전 바디 위치 (축별 막힘 판정용) */
+  private stepPrevX = 0;
+  private stepPrevY = 0;
+  /** 이번 대시에서 대시 방향 축이 장애물·맵 경계에 막혔는지 */
+  private dashAxisBlocked = false;
+  private readonly onWorldStep = (delta: number) => {
     this.physicsSteps++;
+    const body = this.player.body;
+    if (this.dashing) {
+      // 스텝 갱신·충돌 분리 직후 호출됨 → 이번 스텝의 실제 축별 이동량
+      const speed = DASH.distance / DASH.durationSec;
+      if (
+        axisBlocked(this.dashDirX, speed * delta, body.x - this.stepPrevX) ||
+        axisBlocked(this.dashDirY, speed * delta, body.y - this.stepPrevY)
+      ) {
+        this.dashAxisBlocked = true;
+      }
+    }
+    this.stepPrevX = body.x;
+    this.stepPrevY = body.y;
   };
   private readonly tmp = new Phaser.Math.Vector2();
 
@@ -109,6 +137,8 @@ export class PlayerCombat {
     const sprite = this.player.sprite;
     this.preX = sprite.x;
     this.preY = sprite.y;
+    this.stepPrevX = this.player.body.x;
+    this.stepPrevY = this.player.body.y;
 
     if (this.stats.dead) {
       if (this.dashing) this.endDash(true);
@@ -162,6 +192,7 @@ export class PlayerCombat {
     this.dashJustStarted = true;
     this.dashElapsed = 0;
     this.dashTravelled = 0;
+    this.dashAxisBlocked = false;
     this.stats.invulnerable = true;
     this.fb.dashStart();
   }
@@ -172,9 +203,6 @@ export class PlayerCombat {
     // 대시가 이번 프레임에 끝나도 이 프레임은 대시 중으로 취급 (대시 중 들어온 입력이 종료 프레임에 발동하지 않게)
     const wasDashing = this.dashing;
     if (this.dashing) this.updateDash(dt);
-
-    const pistolEvent = this.pistol.update(dt);
-    if (pistolEvent === 'reloaded') this.fb.reloadDone();
     if (this.meleeCooldown > 0) this.meleeCooldown = Math.max(0, this.meleeCooldown - dt);
     if (this.lastMelee) this.lastMelee.age += dt;
 
@@ -182,17 +210,23 @@ export class PlayerCombat {
     const wantMelee = this.input.justPressed('melee');
     const wantReload = this.input.justPressed('reload');
     const wantFire = this.input.consumeFire();
+    const canAct = !this.stats.dead && !wasDashing;
 
-    if (this.stats.dead || wasDashing) return;
+    // 근접 여부를 재장전 타이머 진행보다 먼저 확정한다:
+    // 재장전 완료 직전 프레임의 V 도 "재장전 취소 → 근접" (같은 프레임에 탄창이 먼저 채워지지 않음)
+    const meleeNow = canAct && wantMelee && this.meleeCooldown <= 0 && this.stats.canSpend(MELEE.spCost);
+    if (meleeNow && this.pistol.cancelReload()) this.fb.reloadCancel();
 
-    let meleeDone = false;
-    if (wantMelee && this.meleeCooldown <= 0 && this.stats.canSpend(MELEE.spCost)) {
-      if (this.pistol.cancelReload()) this.fb.reloadCancel();
+    const pistolEvent = this.pistol.update(dt);
+    if (pistolEvent === 'reloaded') this.fb.reloadDone();
+
+    if (!canAct) return;
+
+    if (meleeNow) {
       this.stats.spend(MELEE.spCost);
       this.doMelee();
-      meleeDone = true;
+      return;
     }
-    if (meleeDone) return;
 
     if (wantReload && this.pistol.startReload()) this.fb.reloadStart();
     if (wantFire) {
@@ -206,6 +240,8 @@ export class PlayerCombat {
     const moved = Math.hypot(sprite.x - this.preX, sprite.y - this.preY);
     this.dashTravelled += moved;
     this.dashElapsed += dt;
+    // 무적은 대시가 길어져도 최대 DASH.invulnerableSec
+    if (this.stats.invulnerable && this.dashElapsed >= DASH.invulnerableSec - 1e-9) this.stats.invulnerable = false;
     const world = this.scene.physics.world;
     const steps = this.physicsSteps;
     const expected = (DASH.distance / DASH.durationSec) * steps * (1 / world.fps);
@@ -216,8 +252,8 @@ export class PlayerCombat {
       if (over > 0) this.player.body.reset(sprite.x - this.dashDirX * over, sprite.y - this.dashDirY * over);
       this.dashTravelled = DASH.distance;
       this.endDash(false);
-    } else if (steps > 0 && moved < expected * DASH.blockedRatio) {
-      // 장애물·맵 경계에 막힘 → 조기 종료 (무적도 함께 해제)
+    } else if (this.dashAxisBlocked || (steps > 0 && moved < expected * DASH.blockedRatio)) {
+      // 장애물·맵 경계에 막힘 (정면 또는 대시 방향의 한 축) → 조기 종료 (무적도 함께 해제)
       this.endDash(true);
     } else if (this.dashElapsed >= DASH.durationSec + 0.1) {
       this.endDash(false);
