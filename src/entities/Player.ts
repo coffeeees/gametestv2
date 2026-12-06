@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { AIM, PLAYER } from '../config/GameSettings';
+import { HIT_FLASH } from '../config/FeedbackSettings';
 import { AnimKeys, TextureKeys } from '../assets/AssetKeys';
 import { depthFromBaseY } from '../systems/DepthSort';
 import { Weapon } from './Weapon';
@@ -52,11 +53,32 @@ export class Player {
     return this.sprite.y + PLAYER.shoulderOffset.y;
   }
 
-  /** 물리 스텝 전에 호출: 입력 → 속도 */
-  applyMovement(moveDir: Phaser.Math.Vector2): void {
-    this.velocity.copy(moveDir).scale(this.moveSpeed);
+  /** 애니메이션 재생 속도 배율 (달리기/대시) */
+  animSpeed = 1;
+  /** 실패(HP 0) 상태 표시 */
+  dead = false;
+  private hurtTimer = 0;
+
+  /** 물리 스텝 전에 호출: 이동 방향 × 속도 (기본: moveSpeed) */
+  applyMovement(moveDir: Phaser.Math.Vector2, speed: number = this.moveSpeed): void {
+    this.velocity.copy(moveDir).scale(speed);
     this.body.setVelocity(this.velocity.x, this.velocity.y);
     this.isMoving = moveDir.lengthSq() > 0;
+  }
+
+  stop(): void {
+    this.body.setVelocity(0, 0);
+    this.isMoving = false;
+  }
+
+  /** 피격 표시 (붉은 깜빡임) */
+  flashHurt(durationSec: number): void {
+    this.hurtTimer = durationSec;
+  }
+
+  updateTimers(dt: number): void {
+    if (this.hurtTimer > 0) this.hurtTimer -= dt;
+    this.weapon.update(dt);
   }
 
   /** 조준 지점(월드 좌표)을 향하도록 시선/무기 갱신 */
@@ -73,7 +95,15 @@ export class Player {
     const key = this.facing === 'back'
       ? (this.isMoving ? AnimKeys.playerWalkBack : AnimKeys.playerIdleBack)
       : (this.isMoving ? AnimKeys.playerWalkFront : AnimKeys.playerIdleFront);
-    this.sprite.anims.play(key, true);
+    if (this.dead) {
+      this.sprite.anims.pause();
+    } else {
+      this.sprite.anims.play(key, true);
+      this.sprite.anims.timeScale = this.animSpeed;
+    }
+    if (this.dead) this.sprite.setTint(0x777777);
+    else if (this.hurtTimer > 0) this.sprite.setTintFill(HIT_FLASH.playerTint);
+    else this.sprite.clearTint();
 
     const depth = depthFromBaseY(this.sprite.y);
     this.sprite.setDepth(depth);

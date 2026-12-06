@@ -23,6 +23,13 @@ export class CameraController {
   /** 보간용 실수 스크롤 (렌더링에는 정수화된 값이 쓰임) */
   private smoothX = 0;
   private smoothY = 0;
+  /** 화면 흔들림 (월드 px). 렌더링 스크롤에 정수로 더해지므로 조준 계산과 항상 일치 */
+  shakeEnabled = true;
+  private shakeAmp = 0;
+  private shakeTime = 0;
+  private shakeDuration = 0;
+  private shakeX = 0;
+  private shakeY = 0;
 
   constructor(
     scene: Phaser.Scene,
@@ -64,7 +71,39 @@ export class CameraController {
     const t = 1 - Math.pow(1 - CAMERA.followLerp, deltaMs / (1000 / 60));
     this.smoothX += (desiredX - this.smoothX) * t;
     this.smoothY += (desiredY - this.smoothY) * t;
+    this.updateShake(deltaMs / 1000);
     this.commitScroll();
+  }
+
+  /** 화면 흔들림 추가. 진행 중인 흔들림보다 약하면 무시 */
+  shake(amplitude: number, durationSec: number): void {
+    if (!this.shakeEnabled || amplitude <= 0) return;
+    const current = this.shakeDuration > 0 ? this.shakeAmp * (1 - this.shakeTime / this.shakeDuration) : 0;
+    if (amplitude < current) return;
+    this.shakeAmp = amplitude;
+    this.shakeDuration = durationSec;
+    this.shakeTime = 0;
+  }
+
+  stopShake(): void {
+    this.shakeDuration = 0;
+    this.shakeX = 0;
+    this.shakeY = 0;
+  }
+
+  private updateShake(dt: number): void {
+    if (!this.shakeEnabled || this.shakeDuration <= 0) {
+      this.stopShake();
+      return;
+    }
+    this.shakeTime += dt;
+    if (this.shakeTime >= this.shakeDuration) {
+      this.stopShake();
+      return;
+    }
+    const a = this.shakeAmp * (1 - this.shakeTime / this.shakeDuration);
+    this.shakeX = Math.round((Math.random() * 2 - 1) * a);
+    this.shakeY = Math.round((Math.random() * 2 - 1) * a);
   }
 
   /**
@@ -134,8 +173,8 @@ export class CameraController {
     const cam = this.camera;
     this.smoothX = cam.clampX(this.smoothX);
     this.smoothY = cam.clampY(this.smoothY);
-    cam.scrollX = this.toRenderScroll(this.smoothX, (v) => cam.clampX(v));
-    cam.scrollY = this.toRenderScroll(this.smoothY, (v) => cam.clampY(v));
+    cam.scrollX = this.toRenderScroll(this.smoothX + this.shakeX, (v) => cam.clampX(v));
+    cam.scrollY = this.toRenderScroll(this.smoothY + this.shakeY, (v) => cam.clampY(v));
   }
 
   /**

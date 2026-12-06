@@ -1,0 +1,137 @@
+{
+  "source": "https://github.com/patch-gg/pixelfx",
+  "version": "0.3.1",
+  "commit": "5294518ce7c72e48b6100a744596e0acf57f2826",
+  "license": "MIT",
+  "effects": [
+    {
+      "key": "muzzle",
+      "id": "projectiles/muzzle-pistol",
+      "options": {},
+      "frames": [
+        0,
+        5
+      ],
+      "frameCount": 6,
+      "frameSize": [
+        96,
+        72
+      ],
+      "pivot": [
+        44,
+        66
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "총구 화염 구간만 사용 (이후 옆시점 연기/탄피 구간 제외)"
+    },
+    {
+      "key": "tracer",
+      "id": "projectiles/bullet-tracer",
+      "options": {
+        "length": 70
+      },
+      "frames": [
+        0,
+        17
+      ],
+      "frameCount": 18,
+      "frameSize": [
+        200,
+        40
+      ],
+      "pivot": [
+        184,
+        18
+      ],
+      "fps": 30,
+      "loop": true,
+      "note": "총알 잔광 루프"
+    },
+    {
+      "key": "impact_wall",
+      "id": "impacts/bullet-impact",
+      "options": {},
+      "frames": [
+        0,
+        20
+      ],
+      "frameCount": 21,
+      "frameSize": [
+        152,
+        100
+      ],
+      "pivot": [
+        116,
+        84
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "벽/장애물 충돌"
+    },
+    {
+      "key": "impact_hit",
+      "id": "impacts/hit-spark",
+      "options": {},
+      "frames": [
+        0,
+        15
+      ],
+      "frameCount": 16,
+      "frameSize": [
+        136,
+        80
+      ],
+      "pivot": [
+        44,
+        64
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "표적 피격 (총알)"
+    },
+    {
+      "key": "melee_slash",
+      "id": "adapter/fan-slash",
+      "basedOn": "melee/sword-slash",
+      "options": {},
+      "frames": [
+        0,
+        12
+      ],
+      "frameCount": 13,
+      "frameSize": [
+        104,
+        104
+      ],
+      "pivot": [
+        52,
+        52
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "근접 궤적. sword-slash 레시피를 탑뷰 90° 부채꼴(반경 40px)로 변형한 어댑터"
+    },
+    {
+      "key": "melee_hit",
+      "id": "impacts/blunt-hit",
+      "options": {},
+      "frames": [
+        0,
+        20
+      ],
+      "frameCount": 21,
+      "frameSize": [
+        128,
+        88
+      ],
+      "pivot": [
+        64,
+        72
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "근접 타격 지점"
+    }
+  ]
+}

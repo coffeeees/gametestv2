@@ -13,6 +13,16 @@ import {
   WALL_FRAME_HEIGHT,
   WALL_FRAME_WIDTH,
 } from './placeholders/drawProps';
+import {
+  drawBrokenDummy,
+  drawBullet,
+  drawCasing,
+  drawDummy,
+  drawEnemyBullet,
+  drawKnockbackTarget,
+  drawTurretBarrel,
+  drawTurretBase,
+} from './placeholders/drawCombat';
 
 /**
  * 코드로 임시 도트 텍스처를 생성한다.
@@ -31,6 +41,17 @@ export class PlaceholderAssetFactory {
     this.single(TextureKeys.crate, 32, 40, drawCrate);
     this.createWall();
     this.createPlayerAnimations();
+    // v0.0.2 전투 테스트용
+    this.single(TextureKeys.bullet, 8, 3, drawBullet);
+    this.single(TextureKeys.enemyBullet, 7, 7, drawEnemyBullet);
+    this.single(TextureKeys.casing, 3, 2, drawCasing);
+    this.single(TextureKeys.targetNormal, 32, 48, (p) => drawDummy(p, 'normal'));
+    this.single(TextureKeys.targetInfinite, 32, 48, (p) => drawDummy(p, 'infinite'));
+    this.single(TextureKeys.targetKnockback, 32, 40, drawKnockbackTarget);
+    this.single(TextureKeys.targetBroken, 32, 48, drawBrokenDummy);
+    this.single(TextureKeys.turretBase, 32, 40, (p) => drawTurretBase(p, false));
+    this.single(TextureKeys.turretBroken, 32, 40, (p) => drawTurretBase(p, true));
+    this.single(TextureKeys.turretBarrel, 16, 6, drawTurretBarrel);
   }
 
   private canvas(key: string, w: number, h: number): Phaser.Textures.CanvasTexture {

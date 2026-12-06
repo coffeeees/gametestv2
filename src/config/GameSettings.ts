@@ -65,6 +65,8 @@ export const CAMERA = {
 } as const;
 
 export const DEBUG = {
+  /** 개발자 모드 시작 상태. 일반 플레이 화면에서는 꺼져 있어야 한다. */
+  devModeOnStart: false,
   overlayVisibleOnStart: true,
   hitboxVisibleOnStart: false,
   /** 디버그 텍스트 갱신 간격 (ms) */
@@ -77,15 +79,41 @@ export const KEYS = {
   down: 'S',
   left: 'A',
   right: 'D',
+  sprint: 'SHIFT',
+  dash: 'SPACE',
+  reload: 'R',
+  melee: 'V',
+  pause: 'ESC',
+  // ---- 개발자 모드 ----
+  toggleDevMode: 'BACKTICK',
   toggleOverlay: 'F1',
   toggleHitbox: 'F2',
-  zoomIn: 'E',
-  zoomOut: 'Q',
-  zoomReset: 'R',
+  toggleVfx: 'F3',
+  toggleShake: 'F4',
+  toggleInfiniteStamina: 'F6',
+  resetPlayer: 'F7',
+  resetTargets: 'F8',
+  restartScene: 'F9',
+  zoomIn: 'PLUS',
+  zoomOut: 'MINUS',
+  zoomReset: 'ZERO',
 } as const;
+
+/** 화면에 표시할 키 이름 */
+export const KEY_LABELS: Partial<Record<keyof typeof KEYS, string>> = {
+  toggleDevMode: '`',
+  zoomIn: '=',
+  zoomOut: '-',
+  zoomReset: '0',
+};
+
+/** 한 프레임 시간 상한 (ms). 탭 전환·일시정지 복귀 시 타이머가 한꺼번에 흐르지 않도록 한다. */
+export const MAX_FRAME_MS = 50;
 
 export const DEPTH = {
   floor: -1000,
   /** 월드 오브젝트는 발바닥 Y 값을 depth 로 사용 (0 ~ 맵 높이) */
+  /** 화면 위 효과 (피해량 숫자 등) */
+  overlayFx: 90000,
   debugGraphics: 100000,
 } as const;

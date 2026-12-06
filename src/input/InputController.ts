@@ -11,6 +11,8 @@ export class InputController {
   private readonly keys: Record<KeyName, Phaser.Input.Keyboard.Key>;
   private readonly moveVec = new Phaser.Math.Vector2();
   private readonly aimWorld = new Phaser.Math.Vector2();
+  /** 좌클릭 "눌림" 1회 (버튼을 누르고 있어도 연사되지 않음). 소비하면 false */
+  private firePending = false;
 
   constructor(private readonly scene: Phaser.Scene) {
     const keyboard = scene.input.keyboard;
@@ -21,6 +23,29 @@ export class InputController {
     ) as Record<KeyName, Phaser.Input.Keyboard.Key>;
     // 우클릭 메뉴 방지 (추후 우클릭 입력 사용 대비)
     scene.input.mouse?.disableContextMenu();
+    scene.input.on(Phaser.Input.Events.POINTER_DOWN, (pointer: Phaser.Input.Pointer) => {
+      if (pointer.button === 0) this.firePending = true;
+    });
+  }
+
+  /** 좌클릭 1회 입력을 소비 */
+  consumeFire(): boolean {
+    const v = this.firePending;
+    this.firePending = false;
+    return v;
+  }
+
+  isDown(name: KeyName): boolean {
+    return this.keys[name].isDown;
+  }
+
+  /**
+   * 일시정지 해제·포커스 복귀·리셋 시 호출: 쌓여 있던 1회성 입력을 버린다.
+   * (Phaser 는 씬 일시정지·창 blur 시 키 상태를 자동으로 초기화한다)
+   */
+  clearTransient(): void {
+    this.firePending = false;
+    for (const key of Object.values(this.keys)) key.reset();
   }
 
   /** 정규화된 이동 방향 (입력 없으면 0 벡터). 대각선도 길이 1. */

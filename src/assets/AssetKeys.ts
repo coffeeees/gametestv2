@@ -11,6 +11,17 @@ export const TextureKeys = {
   tree: 'tex_tree',
   crate: 'tex_crate',
   crosshair: 'tex_crosshair',
+  // v0.0.2
+  bullet: 'tex_bullet',
+  enemyBullet: 'tex_enemy_bullet',
+  casing: 'tex_casing',
+  targetNormal: 'tex_target_normal',
+  targetInfinite: 'tex_target_infinite',
+  targetKnockback: 'tex_target_knockback',
+  targetBroken: 'tex_target_broken',
+  turretBase: 'tex_turret_base',
+  turretBarrel: 'tex_turret_barrel',
+  turretBroken: 'tex_turret_broken',
 } as const;
 
 export const AnimKeys = {

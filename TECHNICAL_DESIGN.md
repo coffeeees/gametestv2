@@ -1,16 +1,17 @@
 # TECHNICAL_DESIGN — 기술 및 코드 구조
 
-> 최종 갱신: v0.0.1
+> 최종 갱신: v0.0.2
 
 ## 1. 기술 스택
 
 | 항목 | 선택 | 비고 |
 |---|---|---|
-| 엔진 | Phaser 3.90 | 런타임 의존성은 Phaser 하나뿐 |
+| 엔진 | Phaser 3.90 | 런타임 의존성은 Phaser 하나뿐 (PixelFX 는 빌드 전 구운 이미지만 포함, 런타임 의존성 아님) |
 | 언어 | TypeScript (strict) | |
 | 번들러 | Vite | `npm run dev` / `npm run build` |
 | 렌더러 | WebGL (`Phaser.WEBGL`) | |
-| 물리 | Arcade Physics (중력 0, 60Hz 고정 스텝) | |
+| 물리 | Arcade Physics (중력 0, 60Hz 고정 스텝) | 이동·충돌만. 투사체·근접은 자체 기하 판정 |
+| 오디오 | WebAudio 합성 (Phaser `sound.context`) | 외부 음원 파일 없음 |
 | 픽셀 처리 | `pixelArt: true`, `roundPixels: true`, `antialias: false`, CSS `image-rendering: pixelated` | Nearest Neighbor |
 | 화면 | `Scale.RESIZE` — 캔버스가 창 크기를 그대로 따라감 | |
 
@@ -20,10 +21,23 @@
 npm install
 npm run dev      # http://localhost:5173
 npm run build    # 타입체크 + dist/ 생성
+npm run typecheck
 ```
 
-개발 모드에서는 `window.__game` 으로 Phaser.Game 인스턴스에 접근할 수 있다.
-(`__game.scene.getScene('GameScene').getPlayer()`)
+개발 서버(`npm run dev`)에서만 `window.__game` 으로 Phaser.Game 인스턴스에 접근할 수 있다. (프로덕션 빌드에는 노출되지 않음)
+(`__game.scene.getScene('GameScene').getTestHandles()` → player, stats, pistol, combat, projectiles, targets, feedback, camera, input, obstacles, hurtables)
+
+### 브라우저 검증 스크립트
+
+Playwright 는 프로젝트 의존성이 아니다. 실행 환경에 설치된 Playwright(`require('playwright')`)를 사용한다.
+
+```bash
+npm run dev                                   # 다른 터미널에서
+node tests/browser/regression-v001.cjs        # v0.0.1 회귀 (이동 프레임, 조준=렌더, 줌·리사이즈, 충돌, Y 정렬) 20항목
+node tests/browser/combat-v002.cjs            # v0.0.2 전투 70항목 (사격·재장전·달리기·대시·근접·표적·HUD·개발자 모드·일시정지·누수·리사이즈·FPS)
+```
+
+두 스크립트 모두 URL 인자를 받는다 (기본 `http://localhost:5173/`). 실패 항목이 있으면 종료 코드 1.
 
 ## 3. 디렉터리 구조
 
@@ -31,50 +45,80 @@ npm run build    # 타입체크 + dist/ 생성
 src/
 ├─ main.ts                     진입점
 ├─ config/
-│  ├─ GameSettings.ts          ★ 모든 테스트 수치 (맵, 속도, 카메라, 키, 디버그)
+│  ├─ GameSettings.ts          ★ 맵, 이동, 카메라, 키, 디버그 수치
+│  ├─ CombatSettings.ts        ★ 전투 수치 (HP/SP, 달리기, 대시, 권총, 근접, 투사체, 표적)
+│  ├─ FeedbackSettings.ts      ★ 연출 수치 (VFX 크기·속도·색, 풀 상한, 반동, 탄피, 흔들림, 음량)
 │  └─ GameConfig.ts            Phaser.Game 설정
 ├─ assets/
 │  ├─ AssetKeys.ts             텍스처/애니메이션 키, 스프라이트시트 레이아웃 규칙
 │  ├─ PixelPainter.ts          픽셀 단위 그리기 헬퍼, 시드 난수
 │  ├─ PlaceholderAssetFactory.ts  임시 텍스처·애니메이션 생성 (교체 지점)
-│  └─ placeholders/            임시 도트 그래픽 그리기 함수
+│  └─ placeholders/            임시 도트 그래픽 (캐릭터, 지형, drawCombat: 탄·탄피·표적)
 ├─ scenes/
-│  ├─ BootScene.ts             에셋 생성 → GameScene + UIScene 시작
-│  ├─ GameScene.ts             월드 (맵, 플레이어, 카메라, 충돌)
-│  └─ UIScene.ts               화면 고정 UI (조준점, 디버그 패널)
-├─ world/
-│  ├─ MapData.ts               맵 데이터 형식 + 테스트 맵 생성
-│  ├─ ObstacleDefs.ts          장애물별 그래픽/원점/충돌 박스 정의
-│  └─ WorldBuilder.ts          MapData → 타일맵/이미지/충돌체
+│  ├─ BootScene.ts             VFX 시트 로드, 임시 에셋 생성 → GameScene + UIScene 시작
+│  ├─ GameScene.ts             월드, 전투 시스템 조립, 프레임 순서, 개발자 키
+│  └─ UIScene.ts               조준점, HUD, 디버그 패널, 일시정지(ESC/포커스 상실)
+├─ world/                      맵 데이터·장애물 정의·월드 생성 (v0.0.1)
 ├─ entities/
-│  ├─ Player.ts                이동, 조준각, 애니메이션, 깊이
-│  └─ Weapon.ts                무기 표시 (별도 레이어)
-├─ input/InputController.ts    키/마우스 → 이동 벡터, 조준 좌표
+│  ├─ Player.ts                이동, 조준각, 애니메이션, 깊이, 피격 점멸
+│  └─ Weapon.ts                무기 표시 (별도 레이어), 반동, 총구 위치
+├─ combat/
+│  ├─ Geometry.ts              선분-사각형(slab), 부채꼴-원 판정
+│  ├─ StaticObstacles.ts       장애물 발판 목록, 레이캐스트, 시야 판정
+│  ├─ Hurtable.ts              피격 대상 인터페이스 (진영, 몸통 사각형, 발 원)
+│  ├─ PlayerStats.ts           HP/SP, 회복 지연, 무적
+│  ├─ PlayerHurtable.ts        플레이어 피격 어댑터
+│  ├─ Pistol.ts                탄창, 연사 간격, 재장전 타이머
+│  ├─ ProjectileSystem.ts      투사체 이동·판정·풀
+│  └─ PlayerCombat.ts          달리기·대시·근접·사격·재장전 상태와 행동 우선순위
+├─ targets/
+│  ├─ TestTarget.ts            표적 4종 (일반/무한/넉백/자동 공격)
+│  └─ TargetManager.ts         배치, 자동 공격 발사, HP 막대, 리셋
+├─ vfx/
+│  ├─ VfxAssets.ts             PixelFX 시트 로드·애니메이션 생성·메타 조회
+│  ├─ VfxSystem.ts             PixelFX 스프라이트 풀
+│  ├─ SimpleEffects.ts         탄피, 대시 잔상, 피해 숫자 (자체 구현, 풀)
+│  └─ CombatFeedback.ts        전투 이벤트 → VFX/SFX/흔들림/숫자 연결
+├─ audio/SfxSynth.ts           효과음 합성 (WebAudio)
+├─ input/InputController.ts    키/마우스 → 이동 벡터, 조준 좌표, 1회성 사격 입력
 ├─ systems/
-│  ├─ CameraController.ts      추적, 줌, 경계, 리사이즈
+│  ├─ CameraController.ts      추적, 줌, 경계, 리사이즈, 화면 흔들림
 │  └─ DepthSort.ts             깊이 정렬 규칙
 ├─ debug/
-│  ├─ DebugState.ts            디버그 상태/수치 (씬 간 공유, registry)
-│  └─ HitboxDebugView.ts       충돌 영역 표시
+│  ├─ DebugState.ts            개발자 모드/토글/수치, HUD 상태 (registry 공유)
+│  └─ HitboxDebugView.ts       충돌·피격·근접 범위·투사체 표시
 └─ ui/
    ├─ Crosshair.ts             조준점
+   ├─ Hud.ts                   HP/SP, 탄창/∞, 재장전 진행, 일시정지·실패 표시
    └─ DebugOverlay.ts          디버그 패널
+public/assets/vfx/pixelfx/     PixelFX 에서 구운 시트(PNG+JSON), manifest.json, LICENSE, NOTICE.md
+tools/
+├─ bake-pixelfx.mjs            PixelFX 체크아웃 → 시트 굽기 (개발 시 1회, 런타임 무관)
+└─ pixelfx-adapters/fan-slash.mjs  탑다운 90° 휘두르기 (PixelFX sword-slash 기반 변형)
+tests/browser/                 Playwright 검증 스크립트
 ```
 
 ## 4. 씬 구성과 프레임 순서
 
-- `BootScene` → 임시 에셋 생성, `DebugState` 를 `game.registry` 에 등록 → `GameScene` 시작, `UIScene` 병렬 실행
+- `BootScene` → PixelFX 시트 로드(`preload`), 임시 에셋·VFX 애니메이션 생성, `DebugState`·`HudState` 를 `game.registry` 에 등록 → `GameScene` 시작, `UIScene` 병렬 실행
+- `UIScene` 이 일시정지를 담당한다 (ESC, `game` BLUR 이벤트). 일시정지 = `scene.pause('GameScene')`, 재개 시 `GameScene.onResumeFromPause()` 로 쌓인 1회성 입력 폐기.
 - `UIScene` 은 별도 카메라(줌 1)를 가지므로 월드 줌과 무관하게 조준점/패널 크기가 고정된다.
 
 `GameScene` 한 프레임 (Phaser 3.90 `Systems.step`: `PRE_UPDATE` → `UPDATE` → `Scene.update()` → `POST_UPDATE` → 렌더):
 
 0. (씬 단계 이전) Input Manager 가 키보드 이벤트 큐를 처리 → 이번 프레임 키 상태 확정
-1. `beforePhysics()` (`PRE_UPDATE`) — 입력 → `Player.applyMovement()` (속도 설정)
-2. Arcade Physics (`UPDATE`) — 이동, 정적 충돌체와 분리
-3. `update()` — 디버그 키 처리 (패널/히트박스 토글, 줌)
-4. `lateUpdate()` (`POST_UPDATE`) — 카메라 스크롤 계산 → 포인터 월드 좌표 → 조준각 → 애니메이션/깊이/무기 → 디버그 그리기 → 수치 기록
+1. `beforePhysics()` (`PRE_UPDATE`) — `PlayerCombat.beforePhysics()`: SP 시간 진행, 대시 시작(Space), 걷기/달리기/대시 속도 설정
+2. Arcade Physics (`UPDATE`) — 이동, 정적 충돌체·표적 충돌체와 분리, 넉백 표적 이동
+3. `update()` — 개발자 키 처리 (개발자 모드, 토글, 리셋, 재시작, 줌)
+4. `lateUpdate()` (`POST_UPDATE`)
+   1. 카메라 스크롤 계산 (+ 흔들림 오프셋) → 포인터 월드 좌표 → 조준각
+   2. `PlayerCombat.afterPhysics()` — 대시 진행·조기 종료, 재장전 타이머, 근접/재장전/사격
+   3. 표적 갱신 (자동 공격 발사) → 투사체 이동·판정
+   4. 플레이어 표시, 연출 갱신, 디버그 그리기, 수치·HUD 기록
 5. 렌더 — `Camera.preRender()` 가 스크롤 정수화·경계 처리 후 그리기
 
+- `dt` 는 `MAX_FRAME_MS`(50ms) 로 상한을 둔다. 탭 전환 등으로 긴 프레임이 와도 타이머가 한 번에 크게 진행되지 않는다.
+- 일시정지 중에는 GameScene 이 멈춰 시간이 흐르지 않는다 (재장전·쿨다운·SP 회복·표적 발사 모두 정지).
 - Arcade Physics 는 `UPDATE` 이벤트에서 계산되어 `Scene.update()` 보다 **먼저** 실행된다.
   이동 속도를 `update()` 에서 설정하면 키를 누른 첫 프레임에는 움직이지 않고 놓은 프레임에 한 번 더 움직이므로,
   속도 설정은 반드시 `PRE_UPDATE` 에서 한다.
@@ -101,6 +145,7 @@ src/
 
 - `InputController.getMoveVector()` 는 길이 1 로 정규화된 벡터를 반환 → `× moveSpeed`.
 - `Player.moveSpeed` 는 인스턴스 값 (기본값 = `PLAYER.moveSpeed`). 추후 능력치 시스템이 덮어쓴다.
+- v0.0.2: 실제 속도는 `PlayerCombat.beforePhysics()` 가 상태(걷기/달리기/대시)에 따라 `Player.applyMovement(dir, speed)` 로 지정한다.
 
 ### 5.4 조준
 
@@ -133,21 +178,165 @@ src/
    - 장애물 원점/충돌 박스는 `ObstacleDefs.ts`
    - 벽: 프레임 0 = 앞면 포함, 프레임 1 = 윗면만
 
-## 7. 설정 파일 (`src/config/GameSettings.ts`)
+## 7. 전투 구조 (v0.0.2)
+
+### 7.1 상태와 책임
+
+| 모듈 | 상태 | 비고 |
+|---|---|---|
+| `PlayerStats` | hp, sp, 회복 지연 타이머, invulnerable, infiniteStamina | `damage()` 는 무적·사망 시 0. `spend()` 는 부족하면 실패(소모 없음) |
+| `Pistol` | ammo, reloading, 재장전 경과, 연사 쿨다운 | 시간 진행은 `update(dt)` 로만 (일시정지 시 자동 정지) |
+| `PlayerCombat` | moveState(idle/walk/sprint/dash/failed), 대시 방향·진행 거리, 근접 쿨다운, 달리기 잠금 | 행동 우선순위를 한 곳에서 결정 |
+| `ProjectileSystem` | 활성 투사체 목록, 스프라이트 풀 | 진영(`player`/`enemy`)별 동시 최대 64발, 초과 시 가장 오래된 것 제거 |
+| `TargetManager` / `TestTarget` | 표적 HP, 파괴 여부, 자동 공격 발사 타이머 | 리셋 시 투사체도 정리 |
+
+### 7.2 행동 우선순위 (`PlayerCombat.afterPhysics`)
+
+1회성 입력(사격 클릭, V, R)은 **그 프레임에 반드시 소비**한다. 막힌 입력은 다음 프레임으로 이월되지 않는다.
+
+1. 사망 → 아무 행동 없음 (이동도 `beforePhysics` 에서 정지)
+2. 이번 프레임 시작 시 대시 중 → 사격·근접·재장전 무시 (대시가 이 프레임에 끝나도 마찬가지)
+3. V (쿨다운 0, SP 충분) → 재장전 중이면 취소 → 근접. 같은 프레임 사격은 무시
+4. R → 재장전 시작 (재장전 중·탄창 가득 참이면 무시)
+5. 사격 → 연사 쿨다운·재장전 중이면 무시, 잔탄 0 이면 빈 격발음
+
+대시 시작(`beforePhysics`): Space JustDown + 대시 중 아님 + SP 20 이상 → 진행 중 재장전 취소(잔탄 유지), 무적 시작. 방향 = 이동 입력, 없으면 조준 방향.
+
+### 7.3 대시 판정
+
+- 대시 속도 = 거리 / 시간 = 400px/s 를 Arcade 바디에 설정 → 장애물·맵 경계 충돌은 Arcade 가 처리 (통과 불가)
+- 매 프레임 실제 이동 거리를 누적. 80px 에 도달하면 초과분을 지나온 경로를 따라 되돌려 정확히 80px 에서 종료
+- 막힘: 이번 프레임 물리 스텝 수 × 스텝 이동량 기대값의 35%(`DASH.blockedRatio`) 미만으로 움직이면 조기 종료 + 무적 해제
+  - 물리 스텝 수는 `WORLD_STEP` 이벤트로 센다. `World.stepsLastFrame` 은 스텝이 없는 프레임에 0 으로 초기화되지 않아 쓰지 않는다
+- 안전장치: 0.3초가 지나면 종료
+
+### 7.4 투사체 판정 (`ProjectileSystem`)
+
+- Arcade 바디 없음. 매 프레임 **이동 구간 선분**으로 판정 → 프레임 시간이 길어도 터널링 없음
+- 논리 위치는 **바닥 평면**(발 높이). 화면에는 `PROJECTILE.height`(22px, 어깨 높이)만큼 위에 그린다
+  - 장애물: 바닥 평면 선분 vs 장애물 발판 사각형 (Arcade 정적 충돌체와 같은 사각형, `StaticObstacles`)
+  - 피격 대상: 화면상 선분(y − 22) vs 몸통 사각형 (`Hurtable.getHurtRect`)
+  - 선분-사각형 판정은 slab 방식, 반지름 2px 만큼 사각형 확장
+- 장애물·대상 중 **가장 먼저 닿는 것 하나**에서 종료 (관통 없음). 대상별 `hitIds` 로 중복 피해 방지
+- 발사 시 발 → 총구 구간을 먼저 레이캐스트 → 벽에 붙어 쏴도 벽 너머로 탄이 생성되지 않음
+- 사거리: 누적 이동 거리가 `maxRange` 에 정확히 도달하면 소멸 (마지막 프레임 이동량을 잘라냄)
+- 플레이어 피격: `PlayerHurtable.isHittable()` = 생존 && 무적 아님 → 대시 무적 중 적 탄은 통과해 계속 날아감
+
+### 7.5 근접 판정 (`PlayerCombat.doMelee`)
+
+- 기준점: 플레이어 발 위치(바닥 평면), 방향 = 조준각
+- 대상: 발 위치 원(반지름 `TARGETS.bodyRadius` 10px)이 부채꼴(반지름 40px, 90°)과 겹치면 적중 (`circleInFan`)
+- 발 → 대상 발 선분이 장애물에 막히면 제외 (`hasLineOfSight`)
+- 한 번의 휘두르기에서 대상별 1회 (`Set` 으로 중복 제거)
+- 넉백: `applyKnockback(방향, 300px/s)` → 넉백 표적의 동적 바디 속도 설정, 감속(drag)으로 정지, Arcade 충돌로 장애물 통과 불가
+- 휘두르기 VFX(`melee_slash`)는 판정과 같은 반지름 40px·90° 로 구워졌고, 어깨 높이에 그린다. 디버그 표시(F2)는 실제 판정 부채꼴을 발 높이에 그린다
+
+### 7.6 입력·일시정지 안전 처리
+
+- 사격은 `POINTER_DOWN` 이벤트에서 1회성 플래그만 세운다 → 누르고 있어도 연사되지 않음
+- 일시정지·포커스 상실: Phaser 가 키 상태를 초기화하고, 재개 시 `InputController.clearTransient()` 가 사격 플래그와 키 `_justDown` 을 지운다 → 끼인 키·의도치 않은 발사 없음
+- 일시정지 중 GameScene 의 시간이 흐르지 않으므로 재장전·쿨다운·SP 회복이 누적되지 않는다
+- 포커스 복귀 시 자동 재개하지 않는다 (ESC 로 재개)
+
+## 8. VFX / SFX 구조
+
+### 8.1 PixelFX 사용
+
+| 항목 | 내용 |
+|---|---|
+| 출처 | https://github.com/patch-gg/pixelfx |
+| 버전 / 커밋 | 0.3.1 / `5294518ce7c72e48b6100a744596e0acf57f2826` |
+| 라이선스 | MIT, Copyright (c) 2026 Patch / Hugo Duprez. 원문 `public/assets/vfx/pixelfx/LICENSE`, 고지 `NOTICE.md` (Patch Pixel 폰트는 MIT 아님 — 사용하지 않음) |
+| 포함 방식 | PixelFX 는 코드로 효과를 그리는 라이브러리이며 이미지 에셋이 없다. 저장소의 `tools/lib/fxlib.mjs` 로 필요한 효과만 **PNG 시트 + JSON** 으로 구워 `public/assets/vfx/pixelfx/` 에 포함 (총 약 280KB). 런타임에 외부 URL·PixelFX 코드를 사용하지 않음 |
+| 재생성 | `git clone https://github.com/patch-gg/pixelfx <dir>` (커밋 고정) 후 `node tools/bake-pixelfx.mjs <dir>` |
+| 기록 | `manifest.json` 에 출처·커밋·효과 ID·옵션·사용 프레임 구간·pivot·fps |
+
+| 키 | PixelFX 효과 | 사용 프레임 | 용도 |
+|---|---|---|---|
+| `muzzle` | `projectiles/muzzle-pistol` | 0–5 (6) | 총구 화염 (이후 옆시점 연기 구간 제외) |
+| `tracer` | `projectiles/bullet-tracer` (length 70) | 0–17 루프 | 총알 잔광 |
+| `impact_wall` | `impacts/bullet-impact` | 0–20 (21) | 벽 명중 파편 |
+| `impact_hit` | `impacts/hit-spark` | 16 | 표적 명중 스파크 |
+| `melee_slash` | 어댑터 `fan-slash` (`melee/sword-slash` 의 초승달 그리기를 변형) | 0–12 (13) | 근접 휘두르기. 원본은 옆시점 약 200° 호라 판정(90°, 40px)과 맞지 않아 탑다운 부채꼴로 변형 |
+| `melee_hit` | `impacts/blunt-hit` | 0–20 (21) | 근접 명중 |
+
+- Phaser 는 시트를 `load.atlas` 로 읽고, JSON 의 `meta.pixelfx`(fps, loop, pivot)는 `texture.customData` 에서 읽어 애니메이션 속도·회전 원점에 사용 (`VfxAssets.ts`)
+- 크기·재생 속도·투명도·pivot·색은 `FeedbackSettings.VFX` 에서 조정
+
+### 8.2 자체 구현 연출 (PixelFX 대체)
+
+PixelFX 에 탑다운용 해당 효과가 없거나 게임 상태와 직접 연결해야 하는 연출은 자체 구현했다.
+
+| 연출 | 구현 | 상한 |
+|---|---|---|
+| 탄피 배출 | `SimpleEffects.Casings` — 2.5D (바닥 위치 + 높이) 포물선, 바닥 튕김, 페이드 | 24 |
+| 대시 잔상 | `SimpleEffects.Afterimages` — 현재 프레임 복사 + 색조 | 12 |
+| 피해 숫자 | `SimpleEffects.DamageNumbers` — Text 풀 | 24 |
+| 피격 점멸 | 표적 `setTintFill` 흰색 0.06초, 플레이어 빨강 0.12초 | — |
+| 반동 | `Weapon.kick()` — 무기를 조준 반대 방향으로 3px, 0.09초 복귀 | — |
+| 화면 흔들림 | `CameraController.shake()` — 정수 픽셀 오프셋을 렌더 스크롤에 더함 (조준 계산과 일치 유지). 개발자 모드 F4 로 끔 | — |
+| 효과음 | `SfxSynth` — 사격, 적 사격, 빈 격발, 재장전 시작/완료/취소, 명중, 벽 명중, 휘두르기, 근접 명중, 대시, 피격, 파괴 | 동시 16음 |
+
+### 8.3 풀·정리·오디오 제한
+
+- PixelFX 스프라이트: 최대 48개 풀 (초과 시 가장 오래된 것 재사용). `ANIMATION_COMPLETE` 리스너는 스프라이트 생성 시 1회만 등록
+- 투사체 스프라이트: 풀 재사용. 리셋(F8)·씬 재시작(F9) 시 모두 정리, 씬 SHUTDOWN 시 `destroy()`
+- VFX 끄기(F3): PixelFX 효과·탄피·잔상 정지, 투사체는 단순 탄 이미지로 표시 (판정 동일)
+- 오디오 자동재생 제한: Phaser 가 첫 사용자 입력에서 AudioContext 를 연다. `SfxSynth` 는 컨텍스트가 `running` 일 때만 재생하고, 그 전 소리는 버린다 (예외 없음)
+
+## 9. 설정 파일
+
+### `src/config/GameSettings.ts`
 
 | 그룹 | 주요 값 |
 |---|---|
 | `MAP` | 타일 32, 64×64, 시드, 나무 수, 상자 묶음 수 |
-| `PLAYER` | 프레임 64×64, 이동속도 160, 히트박스 20×10, 애니 속도 |
+| `PLAYER` | 프레임 64×64, 걷기 160, 히트박스 20×10, 어깨 위치 |
 | `WEAPON` | 회전 거리, 원점 |
 | `AIM` | 뒷모습 전환 각도 범위 |
 | `CAMERA` | 보간 계수 0.12, 기본 줌 2, 줌 단계 |
-| `DEBUG` | 시작 시 패널/히트박스 표시 여부 |
+| `DEBUG` | 개발자 모드 시작 여부(꺼짐), 패널/히트박스 기본값 |
 | `KEYS` | 키 바인딩 |
+| `MAX_FRAME_MS` | 프레임 시간 상한 50ms |
 
-## 8. 성능 메모
+### `src/config/CombatSettings.ts`
+
+| 그룹 | 주요 값 |
+|---|---|
+| `PLAYER_STATS` | HP 100, SP 100 |
+| `SPRINT` | 240px/s, 10 SP/s, 소진 후 Shift 재입력 필요 |
+| `STAMINA` | 회복 20/s, 지연 0.5초 |
+| `DASH` | 80px, 0.2초, 무적 0.2초, SP 20, 막힘 판정 비율 0.35 |
+| `PROJECTILE` | 그리기 높이 22, 반지름 2, 진영별 최대 64발 |
+| `PISTOL` | 피해 20, 탄창 12, 예비 무한, 간격 0.25초, 재장전 1.2초, 탄속 800, 사거리 640, 총구 위치 |
+| `MELEE` | 피해 10, 사거리 40, 90°, 쿨다운 1초, SP 0, 넉백 300px/s |
+| `PLAYER_HURTBOX` | 플레이어 몸통 사각형 (발 기준) |
+| `TARGETS` | 표적 종류별 HP·넉백·자동 공격 수치, 몸통·발판 크기, 배치 오프셋 |
+
+### `src/config/FeedbackSettings.ts`
+
+`VFX`(효과별 크기·속도·투명도·pivot·색), `VFX_LIMITS`, `RECOIL`, `CASING`, `AFTERIMAGE`, `HIT_FLASH`, `DAMAGE_NUMBER`, `SHAKE`(사격 1px·근접 2px·피격 3px), `AUDIO`(음량 0.35, 동시 16음), `FEEDBACK_DEFAULTS`
+
+## 10. 개발자 모드
+
+` 키로 켜고 끈다 (기본 꺼짐, 화면에 DEV 표시). 꺼져 있으면 아래 키·디버그 표시·줌이 모두 무시된다. 끌 때 줌은 기본값으로 돌아간다.
+
+| 키 | 기능 |
+|---|---|
+| F1 | 디버그 패널 (FPS, 좌표, 속도, 상태/무적, 조준, 쿨다운, 투사체·연출 수, 표적, 줌, 토글 상태) |
+| F2 | 충돌·피격 영역, 근접 범위, 투사체 판정 위치, 대시 무적(청록색) 표시 |
+| F3 | VFX 켜기/끄기 |
+| F4 | 화면 흔들림 켜기/끄기 |
+| F6 | 무한 스태미나 |
+| F7 | 플레이어 HP/SP/탄창 리셋 (테스트 실패 상태에서는 개발자 모드가 아니어도 동작) |
+| F8 | 표적 리셋 (+ 투사체·연출 정리) |
+| F9 | 씬 재시작 |
+| - / = / 0, 휠 | 줌 아웃 / 인 / 초기화 |
+
+## 11. 성능 메모
 
 - 바닥 4096타일은 Tilemap 레이어 1개로 렌더링
 - 장애물 약 630개 이미지가 같은 몇 개의 텍스처를 공유 → WebGL 배치 효율 양호
 - 정적 충돌체는 Arcade StaticGroup (RTree) 사용
-- 측정: 헤드리스 Chromium + SwiftShader(소프트웨어 WebGL)에서 1280×720 약 58~60FPS
+- 투사체는 물리 바디 없이 선분 판정 (장애물 사각형 순회). 동시 투사체·VFX·탄피·잔상·숫자에 모두 상한
+- 측정 (헤드리스 Chromium + SwiftShader 소프트웨어 WebGL, 1280×720): v0.0.1 약 58~60FPS. v0.0.2 대기 약 55~56FPS, 전투(연속 사격 + 자동 공격 표적 발사) 약 59FPS, 프레임 시간 p99 약 20~23ms. 실제 GPU 환경 측정은 미실시

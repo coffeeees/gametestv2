@@ -1,22 +1,36 @@
 import Phaser from 'phaser';
-import { MAP } from '../config/GameSettings';
+import { KEYS, MAP, MAX_FRAME_MS } from '../config/GameSettings';
+import { VFX } from '../config/FeedbackSettings';
 import { InputController } from '../input/InputController';
 import { Player } from '../entities/Player';
 import { CameraController } from '../systems/CameraController';
 import { generateTestMap } from '../world/MapData';
 import { WorldBuilder } from '../world/WorldBuilder';
-import { DEBUG_STATE_REGISTRY_KEY, DebugState } from '../debug/DebugState';
+import { DEBUG_STATE_REGISTRY_KEY, DebugState, HUD_STATE_REGISTRY_KEY, HudState } from '../debug/DebugState';
 import { HitboxDebugView } from '../debug/HitboxDebugView';
+import { Rect } from '../combat/Geometry';
+import { Hurtable } from '../combat/Hurtable';
+import { Pistol } from '../combat/Pistol';
+import { PlayerCombat } from '../combat/PlayerCombat';
+import { PlayerHurtable } from '../combat/PlayerHurtable';
+import { PlayerStats } from '../combat/PlayerStats';
+import { Projectile, ProjectileLook, ProjectileSystem } from '../combat/ProjectileSystem';
+import { StaticObstacles } from '../combat/StaticObstacles';
+import { TargetManager } from '../targets/TargetManager';
+import { CombatFeedbackView } from '../vfx/CombatFeedback';
+import { getPixelFxMeta, vfxAnimKey, vfxTextureKey } from '../vfx/VfxAssets';
+import { TextureKeys } from '../assets/AssetKeys';
 import { SceneKeys } from './SceneKeys';
 
 /**
- * 월드 씬: 맵, 플레이어, 카메라.
+ * 월드 씬: 맵, 플레이어, 전투, 표적, 카메라.
  *
  * 프레임 순서 (Phaser 3.90 Systems.step: PRE_UPDATE → UPDATE → Scene.update() → POST_UPDATE)
- *  1) beforePhysics() [PRE_UPDATE]  : 입력 → 플레이어 속도 설정 (물리 계산 이전)
+ *  1) beforePhysics() [PRE_UPDATE]  : SP 시간 진행, 대시 시작, 이동/달리기/대시 속도 설정 (물리 계산 이전)
  *  2) Arcade Physics  [UPDATE]      : 이동 + 충돌 분리 (Phaser 내부)
- *  3) update()                      : 디버그 키 (토글/줌)
- *  4) lateUpdate()    [POST_UPDATE] : 카메라 → 조준 → 애니메이션/깊이/무기 → 디버그
+ *  3) update()                      : 개발자 키 (토글/줌/리셋)
+ *  4) lateUpdate()    [POST_UPDATE] : 카메라 → 조준 → 전투 행동(근접/재장전/사격) → 표적 → 투사체
+ *                                     → 애니메이션/깊이/무기 → 연출 → 디버그 → HUD 값
  *
  * Arcade Physics 는 UPDATE 이벤트에서 계산되어 Scene.update() 보다 먼저 실행된다.
  * 속도를 update() 에서 설정하면 한 프레임 늦게 반영되므로 반드시 PRE_UPDATE 에서 설정한다.
@@ -26,7 +40,16 @@ export class GameScene extends Phaser.Scene {
   private player!: Player;
   private cameraCtl!: CameraController;
   private debug!: DebugState;
+  private hud!: HudState;
   private hitboxView!: HitboxDebugView;
+  private stats!: PlayerStats;
+  private pistol!: Pistol;
+  private combat!: PlayerCombat;
+  private projectiles!: ProjectileSystem;
+  private targets!: TargetManager;
+  private feedback!: CombatFeedbackView;
+  private hurtables: Hurtable[] = [];
+  private obstacles!: StaticObstacles;
   private colliderCount = 0;
   private readonly aimPoint = new Phaser.Math.Vector2();
   private readonly lastPos = new Phaser.Math.Vector2();
@@ -38,57 +61,102 @@ export class GameScene extends Phaser.Scene {
 
   create(): void {
     this.debug = this.registry.get(DEBUG_STATE_REGISTRY_KEY) as DebugState;
+    this.hud = this.registry.get(HUD_STATE_REGISTRY_KEY) as HudState;
+    this.hurtables = [];
+    this.measuredSpeed = 0;
 
+    // ---- 월드
     const map = generateTestMap();
     const world = new WorldBuilder(this).build(map);
     this.physics.world.setBounds(0, 0, world.widthPx, world.heightPx);
     this.colliderCount = world.colliders.getLength();
+    const obstacleRects: Rect[] = world.colliders.getChildren().map((c) => {
+      const b = (c as Phaser.GameObjects.Zone).body as Phaser.Physics.Arcade.StaticBody;
+      return { x: b.x, y: b.y, width: b.width, height: b.height };
+    });
+    const obstacles = new StaticObstacles(obstacleRects, { x: 0, y: 0, width: world.widthPx, height: world.heightPx });
+    this.obstacles = obstacles;
 
+    // ---- 플레이어
     this.player = new Player(this, world.spawnPx.x, world.spawnPx.y);
     this.physics.add.collider(this.player.sprite, world.colliders);
     this.lastPos.set(this.player.sprite.x, this.player.sprite.y);
 
     this.cameraCtl = new CameraController(this, world.widthPx, world.heightPx);
     this.cameraCtl.follow(this.player.sprite);
-
+    this.cameraCtl.shakeEnabled = this.debug.shakeEnabled;
     this.inputCtl = new InputController(this);
+
+    // ---- 전투
+    this.stats = new PlayerStats();
+    this.stats.infiniteStamina = this.debug.infiniteStamina;
+    this.pistol = new Pistol();
+    this.feedback = new CombatFeedbackView(this, this.player, this.cameraCtl);
+    this.feedback.setVfxEnabled(this.debug.vfxEnabled);
+    this.projectiles = new ProjectileSystem(this, obstacles, (p) => this.projectileLook(p), this.feedback);
+    this.targets = new TargetManager(this, map, this.projectiles, (e) => this.feedback.onTurretFire(e));
+    this.physics.add.collider(this.player.sprite, this.targets.staticColliders);
+    for (const z of this.targets.movableColliders) {
+      this.physics.add.collider(z, world.colliders);
+      this.physics.add.collider(z, this.targets.staticColliders);
+      this.physics.add.collider(this.player.sprite, z);
+    }
+    this.hurtables = [new PlayerHurtable(this.player, this.stats), ...this.targets.targets];
+    this.combat = new PlayerCombat(
+      this, this.player, this.stats, this.pistol, this.inputCtl, this.projectiles, obstacles,
+      () => this.hurtables, this.feedback,
+    );
+
+    // ---- 입력/디버그
     this.input.on(
       Phaser.Input.Events.POINTER_WHEEL,
       (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
+        if (!this.debug.devMode) return;
         if (dy < 0) this.cameraCtl.zoomIn();
         else if (dy > 0) this.cameraCtl.zoomOut();
       },
     );
-
     this.hitboxView = new HitboxDebugView(this);
-    this.hitboxView.setEnabled(this.debug.hitboxVisible);
+    this.hitboxView.setEnabled(this.debug.showHitbox);
 
     this.events.on(Phaser.Scenes.Events.PRE_UPDATE, this.beforePhysics, this);
     this.events.on(Phaser.Scenes.Events.POST_UPDATE, this.lateUpdate, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.events.off(Phaser.Scenes.Events.PRE_UPDATE, this.beforePhysics, this);
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.lateUpdate, this);
+      this.projectiles.destroy();
+      this.feedback.destroy();
     });
   }
 
   /** 물리 계산 이전: 이번 프레임 입력을 이번 프레임 이동에 반영 */
-  private beforePhysics(): void {
-    this.player.applyMovement(this.inputCtl.getMoveVector());
+  private beforePhysics(_time: number, delta: number): void {
+    this.combat.beforePhysics(Math.min(delta, MAX_FRAME_MS) / 1000);
   }
 
   update(): void {
-    this.handleDebugKeys();
+    this.handleDevKeys();
   }
 
   private lateUpdate(_time: number, delta: number): void {
+    const frameMs = Math.min(delta, MAX_FRAME_MS);
+    const dt = frameMs / 1000;
     const sprite = this.player.sprite;
 
-    this.cameraCtl.update(delta);
+    this.cameraCtl.update(frameMs);
 
     const pointer = this.input.activePointer;
     this.cameraCtl.screenToWorld(pointer.x, pointer.y, this.aimPoint);
-    this.player.aimAt(this.aimPoint.x, this.aimPoint.y);
+    if (!this.stats.dead) this.player.aimAt(this.aimPoint.x, this.aimPoint.y);
+
+    this.combat.afterPhysics(dt);
+    this.targets.update(dt, sprite.x, sprite.y, !this.stats.dead);
+    this.projectiles.update(dt, this.hurtables);
+
+    this.player.updateTimers(dt);
     this.player.syncVisuals();
+    this.player.sprite.setAlpha(this.stats.invulnerable ? 0.75 : 1);
+    this.feedback.update(dt, this.combat.dashing, this.combat.dashStartedThisFrame);
 
     // 실측 이동속도 (충돌로 막히면 0에 가까워짐). 지수 평활로 표시 떨림 감소
     if (delta > 0) {
@@ -97,20 +165,96 @@ export class GameScene extends Phaser.Scene {
     }
     this.lastPos.set(sprite.x, sprite.y);
 
-    this.hitboxView.draw(this.player, this.aimPoint.x, this.aimPoint.y);
+    this.hitboxView.draw({
+      player: this.player,
+      aimX: this.aimPoint.x,
+      aimY: this.aimPoint.y,
+      invulnerable: this.stats.invulnerable,
+      hurtables: this.hurtables,
+      projectiles: this.projectiles.active(),
+      lastMelee: this.combat.lastMelee,
+    });
     this.writeStats();
+    this.writeHud();
   }
 
-  private handleDebugKeys(): void {
-    const input = this.inputCtl;
-    if (input.justPressed('toggleOverlay')) this.debug.overlayVisible = !this.debug.overlayVisible;
-    if (input.justPressed('toggleHitbox')) {
-      this.debug.hitboxVisible = !this.debug.hitboxVisible;
-      this.hitboxView.setEnabled(this.debug.hitboxVisible);
+  private projectileLook(p: Projectile): ProjectileLook {
+    if (p.faction === 'enemy') {
+      return { texture: TextureKeys.enemyBullet, originX: 0.5, originY: 0.5, scale: 1 };
     }
-    if (input.justPressed('zoomIn')) this.cameraCtl.zoomIn();
-    if (input.justPressed('zoomOut')) this.cameraCtl.zoomOut();
-    if (input.justPressed('zoomReset')) this.cameraCtl.resetZoom();
+    if (!this.debug.vfxEnabled) {
+      return { texture: TextureKeys.bullet, originX: 1, originY: 0.5, scale: 1 };
+    }
+    const spec = VFX.tracer;
+    const meta = getPixelFxMeta(this, spec);
+    const [w, h] = meta.frameSize;
+    return {
+      texture: vfxTextureKey(spec),
+      anim: vfxAnimKey(spec),
+      originX: meta.pivot[0] / w,
+      originY: meta.pivot[1] / h,
+      scale: spec.scale,
+      tailLength: 80,
+    };
+  }
+
+  // ---------------------------------------------------------------- 개발자 기능
+
+  private handleDevKeys(): void {
+    const input = this.inputCtl;
+    const d = this.debug;
+    if (input.justPressed('toggleDevMode')) {
+      d.devMode = !d.devMode;
+      if (!d.devMode) this.cameraCtl.resetZoom();
+      this.hitboxView.setEnabled(d.showHitbox);
+    }
+    // 테스트 실패 상태 복구는 개발자 모드가 꺼져 있어도 허용
+    if (input.justPressed('resetPlayer') && (d.devMode || this.stats.dead)) this.resetPlayer();
+
+    const dev = d.devMode;
+    if (input.justPressed('toggleOverlay') && dev) d.overlayVisible = !d.overlayVisible;
+    if (input.justPressed('toggleHitbox') && dev) {
+      d.hitboxVisible = !d.hitboxVisible;
+      this.hitboxView.setEnabled(d.showHitbox);
+    }
+    if (input.justPressed('toggleVfx') && dev) {
+      d.vfxEnabled = !d.vfxEnabled;
+      this.feedback.setVfxEnabled(d.vfxEnabled);
+    }
+    if (input.justPressed('toggleShake') && dev) {
+      d.shakeEnabled = !d.shakeEnabled;
+      this.cameraCtl.shakeEnabled = d.shakeEnabled;
+      if (!d.shakeEnabled) this.cameraCtl.stopShake();
+    }
+    if (input.justPressed('toggleInfiniteStamina') && dev) {
+      d.infiniteStamina = !d.infiniteStamina;
+      this.stats.infiniteStamina = d.infiniteStamina;
+    }
+    if (input.justPressed('resetTargets') && dev) this.resetTargets();
+    if (input.justPressed('restartScene') && dev) {
+      this.scene.restart();
+      return;
+    }
+    if (input.justPressed('zoomIn') && dev) this.cameraCtl.zoomIn();
+    if (input.justPressed('zoomOut') && dev) this.cameraCtl.zoomOut();
+    if (input.justPressed('zoomReset') && dev) this.cameraCtl.resetZoom();
+  }
+
+  /** HP/SP·탄창·쿨타임 초기화 (테스트 실패 복구 포함) */
+  resetPlayer(): void {
+    this.combat.reset();
+    this.inputCtl.clearTransient();
+  }
+
+  /** 표적 초기화 (HP·위치·발사 타이머) + 남은 투사체·연출 정리 */
+  resetTargets(): void {
+    this.targets.resetAll();
+    this.feedback.clearAll();
+  }
+
+  /** 일시정지 해제·포커스 복귀 시 UIScene 이 호출 */
+  onResumeFromPause(): void {
+    this.inputCtl.clearTransient();
   }
 
   private writeStats(): void {
@@ -136,10 +280,53 @@ export class GameScene extends Phaser.Scene {
     s.viewHeight = cam.height;
     s.displayObjects = this.children.length;
     s.colliders = this.colliderCount;
+    s.moveState = this.combat.moveState;
+    s.invulnerable = this.stats.invulnerable;
+    s.meleeCooldown = this.combat.meleeCooldown;
+    s.fireCooldown = this.pistol.fireCooldown;
+    s.projectiles = this.projectiles.count('player');
+    s.enemyProjectiles = this.projectiles.count('enemy');
+    s.vfxSprites = this.feedback.vfx.activeCount;
+    s.casings = this.feedback.casings.active;
+    s.afterimages = this.feedback.afterimages.active;
+    s.damageNumbers = this.feedback.numbers.active;
+    s.targetsAlive = this.targets.aliveCount;
+    s.targetsTotal = this.targets.targets.length;
   }
 
-  /** 자동화 테스트/콘솔 디버깅용 */
+  private writeHud(): void {
+    const h = this.hud;
+    h.hp = this.stats.hp;
+    h.maxHp = this.stats.maxHp;
+    h.sp = this.stats.sp;
+    h.maxSp = this.stats.maxSp;
+    h.ammo = this.pistol.ammo;
+    h.magazineSize = this.pistol.magazineSize;
+    h.reloading = this.pistol.reloading;
+    h.reloadProgress = this.pistol.reloadProgress;
+    h.failed = this.stats.dead;
+  }
+
+  // ---------------------------------------------------------------- 자동화 테스트/콘솔 디버깅용
+
   getPlayer(): Player {
     return this.player;
+  }
+
+  getTestHandles() {
+    return {
+      player: this.player,
+      stats: this.stats,
+      pistol: this.pistol,
+      combat: this.combat,
+      projectiles: this.projectiles,
+      targets: this.targets,
+      feedback: this.feedback,
+      camera: this.cameraCtl,
+      input: this.inputCtl,
+      obstacles: this.obstacles,
+      hurtables: this.hurtables,
+      keys: KEYS,
+    };
   }
 }
