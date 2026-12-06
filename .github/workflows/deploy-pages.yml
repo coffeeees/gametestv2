@@ -1,0 +1,35 @@
+# 게임을 웹 주소(GitHub Pages)로 자동 배포.
+# 개발 브랜치(또는 main)에 push 할 때마다 빌드해 gh-pages 브랜치에 올린다.
+# 저장소 Settings → Pages → Source: "Deploy from a branch", Branch: gh-pages / (root)
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [claude/great-pascal-x1zuxe, main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          publish_branch: gh-pages
+          force_orphan: true
+          commit_message: "deploy ${{ github.sha }}"

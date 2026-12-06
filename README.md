@@ -7,6 +7,8 @@ npm install
 npm run dev
 ```
 
+**바로 플레이 (설치·명령어 없음): https://coffeeees.github.io/gametestv2/** — 개발 브랜치에 push 할 때마다 자동 배포 (`.github/workflows/deploy-pages.yml`, 반영까지 1~2분)
+
 Windows: 처음 한 번 `git clone` 한 뒤로는 폴더의 **`play.bat` 을 더블클릭**하면 최신 코드 받기 → 패키지 설치 → 게임 실행 → 브라우저 열기를 자동으로 한다 (Git·Node.js 필요).
 
 | 조작 | 키 |
