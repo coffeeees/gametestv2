@@ -1,0 +1,286 @@
+{
+  "source": "https://github.com/patch-gg/pixelfx",
+  "version": "0.3.1",
+  "commit": "5294518ce7c72e48b6100a744596e0acf57f2826",
+  "license": "MIT",
+  "effects": [
+    {
+      "key": "muzzle",
+      "id": "projectiles/muzzle-pistol",
+      "options": {},
+      "frames": [
+        0,
+        5
+      ],
+      "frameCount": 6,
+      "frameSize": [
+        96,
+        72
+      ],
+      "pivot": [
+        44,
+        66
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "총구 화염 구간만 사용 (이후 옆시점 연기/탄피 구간 제외)"
+    },
+    {
+      "key": "tracer",
+      "id": "projectiles/bullet-tracer",
+      "options": {
+        "length": 70
+      },
+      "frames": [
+        0,
+        17
+      ],
+      "frameCount": 18,
+      "frameSize": [
+        200,
+        40
+      ],
+      "pivot": [
+        184,
+        18
+      ],
+      "fps": 30,
+      "loop": true,
+      "note": "총알 잔광 루프"
+    },
+    {
+      "key": "impact_wall",
+      "id": "impacts/bullet-impact",
+      "options": {},
+      "frames": [
+        0,
+        20
+      ],
+      "frameCount": 21,
+      "frameSize": [
+        152,
+        100
+      ],
+      "pivot": [
+        116,
+        84
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "벽/장애물 충돌"
+    },
+    {
+      "key": "impact_hit",
+      "id": "impacts/hit-spark",
+      "options": {},
+      "frames": [
+        0,
+        15
+      ],
+      "frameCount": 16,
+      "frameSize": [
+        136,
+        80
+      ],
+      "pivot": [
+        44,
+        64
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "표적 피격 (총알)"
+    },
+    {
+      "key": "melee_slash",
+      "id": "adapter/fan-slash",
+      "basedOn": "melee/sword-slash",
+      "options": {},
+      "frames": [
+        0,
+        12
+      ],
+      "frameCount": 13,
+      "frameSize": [
+        104,
+        104
+      ],
+      "pivot": [
+        52,
+        52
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "근접 궤적. sword-slash 레시피를 탑뷰 90° 부채꼴(반경 40px)로 변형한 어댑터"
+    },
+    {
+      "key": "melee_hit",
+      "id": "impacts/blunt-hit",
+      "options": {},
+      "frames": [
+        0,
+        20
+      ],
+      "frameCount": 21,
+      "frameSize": [
+        128,
+        88
+      ],
+      "pivot": [
+        64,
+        72
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "근접 타격 지점"
+    },
+    {
+      "key": "monster_slash",
+      "id": "adapter/fan-slash",
+      "basedOn": "melee/sword-slash",
+      "options": {
+        "radius": 36,
+        "halfAngleDeg": 45,
+        "seed": 8,
+        "palette": [
+          "#2a0808",
+          "#5c0f12",
+          "#a51d1d",
+          "#e2401f",
+          "#ff8a2a",
+          "#ffd166",
+          "#fff3c4"
+        ],
+        "sparks": [
+          "#fff3c4",
+          "#ffd166",
+          "#ff8a2a",
+          "#c42a1a"
+        ]
+      },
+      "frames": [
+        0,
+        12
+      ],
+      "frameCount": 13,
+      "frameSize": [
+        104,
+        104
+      ],
+      "pivot": [
+        52,
+        52
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "변이체 공격 궤적. 판정과 같은 반경 36px·90° 부채꼴. 색은 claw-swipe 팔레트"
+    },
+    {
+      "key": "death_poof",
+      "id": "spawn/poof",
+      "options": {},
+      "frames": [
+        0,
+        35
+      ],
+      "frameCount": 36,
+      "frameSize": [
+        112,
+        92
+      ],
+      "pivot": [
+        56,
+        80
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "몬스터 사망 (1.2초 구간, 이후 옅은 잔여 연기 제외)"
+    },
+    {
+      "key": "item_drop",
+      "id": "pickups/collect-burst",
+      "options": {
+        "palette": [
+          "#1a1205",
+          "#3d2a08",
+          "#705012",
+          "#b08a22",
+          "#f5c93c",
+          "#ffe486",
+          "#fff6d2",
+          "#ffffff"
+        ],
+        "seed": 3
+      },
+      "frames": [
+        0,
+        17
+      ],
+      "frameCount": 18,
+      "frameSize": [
+        112,
+        108
+      ],
+      "pivot": [
+        56,
+        94
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "바닥 아이템 등장 (0.6초 구간, 금색 팔레트). 획득 순간용 이펙트를 작게 재생"
+    },
+    {
+      "key": "item_pickup",
+      "id": "pickups/collect-burst",
+      "options": {
+        "palette": [
+          "#06141a",
+          "#0a2f3d",
+          "#125470",
+          "#228ab0",
+          "#3cc8f5",
+          "#86e2ff",
+          "#d2f6ff",
+          "#ffffff"
+        ],
+        "seed": 5
+      },
+      "frames": [
+        0,
+        23
+      ],
+      "frameCount": 24,
+      "frameSize": [
+        112,
+        108
+      ],
+      "pivot": [
+        56,
+        94
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "아이템 획득 (0.8초 구간, 청록 팔레트)"
+    },
+    {
+      "key": "heal",
+      "id": "holy/heal",
+      "options": {},
+      "frames": [
+        0,
+        57
+      ],
+      "frameCount": 58,
+      "frameSize": [
+        80,
+        104
+      ],
+      "pivot": [
+        40,
+        92
+      ],
+      "fps": 30,
+      "loop": false,
+      "note": "붕대 사용 회복 (전체 1.9초)"
+    }
+  ]
+}
