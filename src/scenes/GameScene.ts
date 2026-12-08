@@ -153,7 +153,8 @@ export class GameScene extends Phaser.Scene {
     this.input.on(
       Phaser.Input.Events.POINTER_WHEEL,
       (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
-        if (!this.debug.devMode) return;
+        // 인벤토리 창이 열려 있으면 (패널 밖 캔버스 휠 포함) 개발자 줌도 차단 — 키 입력과 같은 규칙
+        if (!this.debug.devMode || this.items?.uiOpen) return;
         if (dy < 0) this.cameraCtl.zoomIn();
         else if (dy > 0) this.cameraCtl.zoomOut();
       },

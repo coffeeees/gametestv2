@@ -105,7 +105,8 @@ export class ItemController {
         else this.ui.open(null);
       } else if (e) {
         if (this.ui.isOpen) this.ui.close();
-        else this.interact();
+        // 이번 프레임(물리 이동 이후) 위치로 대상을 새로 계산해 실행 — 이전 프레임 대상 재사용 금지
+        else this.interact(this.findTarget(px, py));
       }
     }
 
@@ -129,7 +130,7 @@ export class ItemController {
     }
     this.view.updateLabels(px, py);
 
-    // 상호작용 대상 + 안내 (창이 열려 있으면 숨김)
+    // 상호작용 대상 + 안내 (창이 열려 있으면 숨김). E 처리와 같은 위치 기준, 줍기 이후 상태로 다시 계산
     this.target = !stats.dead && !this.ui.isOpen ? this.findTarget(px, py) : null;
     const t = this.target;
     if (!t) this.view.showPrompt(null);
@@ -183,10 +184,11 @@ export class ItemController {
     return best;
   }
 
-  /** E: 선택된 대상과 같은 대상에 동작 */
-  interact(): TxResult | null {
-    const { player } = this.d;
-    const t = this.target ?? this.findTarget(player.sprite.x, player.sprite.y);
+  /**
+   * E: 대상에 동작. 대상은 반드시 실행 시점 위치로 계산한 것 (기본값 = 현재 플레이어 발 위치로 새로 계산).
+   * 캐시된 `target`(지난 프레임 안내용)은 쓰지 않는다 — 이동과 E 가 같은 프레임이면 거리·시야가 달라질 수 있음
+   */
+  interact(t: InteractTarget | null = this.findTarget(this.d.player.sprite.x, this.d.player.sprite.y)): TxResult | null {
     if (!t) return null;
     if (t.kind === 'crate') {
       this.ui.open(t.id);

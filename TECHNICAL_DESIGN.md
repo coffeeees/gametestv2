@@ -38,8 +38,8 @@ node tests/browser/regression-v001.cjs        # v0.0.1 회귀 (이동 프레임,
 node tests/browser/combat-v002.cjs            # v0.0.2 전투 72항목 (사격·재장전·달리기·대시·근접·표적·HUD·개발자 모드·일시정지·누수·리사이즈·FPS)
 node tests/browser/review-v002.cjs            # v0.0.2 검수 지적 4건 회귀 23항목 (차폐, 비스듬한 벽 대시, 재장전 직전 V, 근접 모서리)
 node tests/browser/monster-v003.cjs           # v0.0.3 몬스터 70항목 (생성·배회·탐지·추적 포기·길찾기·공격 판정·피격·사망·재시작·개발 기능·누수·검수 지적 회귀, v0.0.4 선행 검수 16절)
-node tests/browser/inventory-unit-v004.cjs    # v0.0.4 인벤토리 데이터 37항목 (페이지 안에서 InventoryService 직접 검증: 격자·회전·합치기·나누기·정리·무게·트랜잭션·드롭표)
-node tests/browser/inventory-v004.cjs         # v0.0.4 통합 52항목 (실제 키·마우스: 드롭·E 범위/시야·부분 획득·무게 실측·상자·입력 차단·드래그/회전/분할/메뉴·ESC·좌표·포커스·재시작·성능·누수)
+node tests/browser/inventory-unit-v004.cjs    # v0.0.4 인벤토리 데이터 40항목 (페이지 안에서 InventoryService 직접 검증: 격자·회전·합치기·나누기·정리·무게·트랜잭션·드롭표)
+node tests/browser/inventory-v004.cjs         # v0.0.4 통합 55항목 (실제 키·마우스: 드롭·E 범위/시야·부분 획득·무게 실측·상자·입력 차단·드래그/회전/분할/메뉴·ESC·좌표·포커스·재시작·성능·누수)
 node tests/browser/perf-v003.cjs [URL] [초]   # 몬스터 1/10/30/50/100 FPS·AI 비용 측정 (PERF_OUT=파일 로 JSON 저장)
 ```
 
@@ -542,7 +542,9 @@ v0.0.4 아이템 (개발자 모드, 인벤토리 창이 닫혀 있을 때만):
 
 `tx(requested, fn)`: ① 바쁨 플래그 확인 (재진입 시 `busy` 거부) ② 상태 깊은 복사 ③ 복사본에 `fn` 실행 ④ `checkState` 전체 검사 ⑤ 통과하면 복사본으로 교체·`version++`·`commits++`, 실패하면 버리고 `rejects++`.
 
-`checkState` 검사 항목: ID 고유(묶음·바닥 전체), 컨테이너 경계, 칸 겹침, 수량 1 ~ 최대 겹침, 배낭 무게 ≤ 37500g, 바닥 아이템 수량·좌표 유효, **장부 = 실제 총량** (생성(지급·드롭)·소모(사용)·삭제(개발 기능)만 장부를 바꿈 → 이동·합치기·나누기·버리기·줍기·정리에서 수량이 새거나 복제되면 즉시 거부).
+**커밋 상태 봉인 (검수 3)**: 커밋 직후 `sealState` 가 컨테이너·묶음 배열·묶음·바닥 아이템을 `Object.freeze` 하고, 바닥 아이템 Map 은 읽기 전용 보기(`ReadonlyMapView`, set/delete 없음)로만 노출. 읽기 API(`container`, `backpack`, `findStack`, `drop`, `drops`)가 내부 객체를 돌려줘도 외부에서 수량·위치·배열을 바꿀 수 없다 (엄격 모드 TypeError, 비엄격 콘솔에서는 무시). 다음 트랜잭션은 `cloneState` 로 동결되지 않은 사본에서 작업. 이전에는 얕은 `Readonly` 타입뿐이라 `svc.backpack.stacks[0].qty = 2` 가 버전·장부를 거치지 않고 반영됐다.
+
+`checkState` 검사 항목: ID 고유(묶음·바닥 전체), 컨테이너 경계, 칸 겹침, 수량 1 ~ 최대 겹침, 배낭 무게 ≤ 37500g, 바닥 아이템 수량(1 ~ 최대 겹침)·좌표 유효, **장부 = 실제 총량** (생성(지급·드롭)·소모(사용)·삭제(개발 기능)만 장부를 바꿈 → 이동·합치기·나누기·버리기·줍기·정리에서 수량이 새거나 복제되면 즉시 거부).
 
 | 조작 | 규칙 |
 |---|---|
@@ -559,14 +561,14 @@ v0.0.4 아이템 (개발자 모드, 인벤토리 창이 닫혀 있을 때만):
 
 ### 13.4 상호작용 대상
 
-매 프레임 `ItemController.findTarget(발 위치)` 한 번 계산: 바닥 아이템(점까지 거리)·보급 상자(상자 사각형의 가장 가까운 점까지 거리) 중 48px 이내 + 시야(상자는 자기 사각형을 제외한 `hasLineOfSightExcept`) → 거리 최소, 같으면 id 순. 안내 문구와 E 처리가 같은 결과(`target`)를 쓴다.
+E 를 누른 프레임에는 **그 프레임 위치로 새로 계산한 대상**에만 동작하고 (`interact(target = findTarget(현재 발))`, 지난 프레임 `target` 재사용 금지 — 검수 1: 이동+E 같은 프레임에 50.17px 줍기·지난 상자 대상 열기 재현됨), 처리 후 안내용으로 다시 계산. 대상 계산: `ItemController.findTarget(발 위치)`: 바닥 아이템(점까지 거리)·보급 상자(상자 사각형의 가장 가까운 점까지 거리) 중 48px 이내 + 시야(상자는 자기 사각형을 제외한 `hasLineOfSightExcept`) → 거리 최소, 같으면 id 순. 안내 문구와 E 처리가 같은 결과(`target`)를 쓴다.
 
 ### 13.5 인벤토리 UI (DOM 오버레이)
 
 - 게임 캔버스 부모(`#game`) 위에 절대 위치 DOM. Phaser 캔버스와 별개라 월드 줌·UI 카메라와 무관.
 - 좌표: 드롭 위치는 격자 요소의 **실제 화면 사각형**(`getBoundingClientRect`)과 열 수로 칸 크기를 계산 → 창 크기 변경·작은 창 축소(`transform: scale`)·브라우저 배율과 무관하게 정확.
 - 드래그는 놓기 전까지 서비스를 건드리지 않는다 (미리보기는 `previewPlace` 읽기 전용) → 취소·ESC·포커스 상실 시 상태 변화 없음.
-- 입력 차단: 창 루트에서 마우스 이벤트 전파 중지 + 창이 열린 동안 `PlayerCombat.inputBlocked` (사격 입력은 매 프레임 소비만 하고 무시) + 개발자 키 무시 + 닫을 때 `InputController.clearTransient()`. Tab·E·R 은 Phaser 키 캡처로 브라우저 기본 동작(포커스 이동) 방지.
+- 입력 차단: 창 루트에서 마우스 이벤트 전파 중지 + 창이 열린 동안 `PlayerCombat.inputBlocked` (사격 입력은 매 프레임 소비만 하고 무시) + 개발자 키·휠 줌 무시 (`GameScene` 휠 핸들러도 `items.uiOpen` 검사, 패널 밖 캔버스 휠 포함 — 검수 2) + 닫을 때 `InputController.clearTransient()`. Tab·E·R 은 Phaser 키 캡처로 브라우저 기본 동작(포커스 이동) 방지.
 - 아이콘은 Phaser 텍스처를 `textures.getBase64()` 로 1회 변환해 `<img>` 로 표시 (런타임 외부 리소스 없음).
 - 장면 종료 시 `ItemController.destroy()` → UI DOM·스타일·창 리스너 제거, `monsters.onDeath` 해제, E/Tab 키 제거. 표시 오브젝트는 표시 목록이 먼저 파괴하므로 상태만 비운다.
 

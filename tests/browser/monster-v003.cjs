@@ -915,17 +915,22 @@ const tc = (t) => t * TS + TS / 2; // 타일 중심 (월드 px)
         }
         return Infinity;
       };
-      let n = 0, worse = 0, maxDiff = 0;
+      let n = 0, worse = 0, maxDiff = 0, nullReachable = 0, nullUnreachable = 0;
       for (let i = 0; i < 300; i++) {
         const A = walk[Math.floor(rnd() * walk.length)], B = walk[Math.floor(rnd() * walk.length)];
         const a = nav.tileCenter(A.x, A.y), b = nav.tileCenter(B.x, B.y);
-        if (!nav.findPath(a.x, a.y, b.x, b.y)) continue;
-        const got = nav.g[B.y * cols + B.x], opt = dijkstra(A.y * cols + A.x, B.y * cols + B.x);
+        const opt = dijkstra(A.y * cols + A.x, B.y * cols + B.x);
+        if (!nav.findPath(a.x, a.y, b.x, b.y)) {
+          // (v0.0.4 검수 보강) 도달 가능한데 null 이면 실패로 집계 (건너뛰지 않음)
+          if (opt < Infinity) nullReachable++; else nullUnreachable++;
+          continue;
+        }
+        const got = nav.g[B.y * cols + B.x];
         n++; if (got > opt + 1e-3) { worse++; maxDiff = Math.max(maxDiff, got - opt); }
       }
-      return { n, worse, maxDiff };
+      return { n, worse, maxDiff, nullReachable, nullUnreachable };
     });
-    C.check('[v0.0.4 P2] A* 경로 비용 = 최단 비용 (무작위 300쌍, 수정 전 12쌍 최대 0.83타일 초과)', heap.n >= 250 && heap.worse === 0, JSON.stringify(heap));
+    C.check('[v0.0.4 P2] A* 경로 비용 = 최단 비용 (무작위 300쌍, 수정 전 12쌍 최대 0.83타일 초과)', heap.n >= 250 && heap.worse === 0 && heap.nullReachable === 0, JSON.stringify(heap));
 
     // [P3] 걷기 애니메이션 시간 = 실제 dt 합 (30fps 제한에서도)
     const anim = await ev(([x, y]) => new Promise((done) => {

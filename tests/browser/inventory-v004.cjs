@@ -169,6 +169,40 @@ const URL = process.argv[2] || 'http://localhost:5173/';
   const c6 = await ev(() => ({ r: T.it().lastPickup, w: T.svc().weightG(), left: [...T.svc().drops.values()].map((x) => x.qty), tier: T.svc().tier().key }));
   C.check('C6 무게 한도 37.5kg: 한도까지만 획득(2개), 나머지 바닥 유지', c6.r.ok && c6.r.moved === 2 && c6.r.reason === 'overweight' && c6.w === 37400 && c6.left.join() === '3' && c6.tier === 'heavy', JSON.stringify(c6));
 
+  // C7 (v0.0.4 검수 1) 이동과 E 가 같은 프레임: E 실행 시점 위치로 거리·시야 재검사
+  const c7 = await ev(() => {
+    const game = window.__game; const h = T.h(); const it = h.items;
+    T.clean();
+    game.loop.stop();
+    let t = game.loop.now;
+    const step = () => game.step(t += 1000 / 60, 1000 / 60);
+    const run = (dx, withMove) => {
+      it.devClearDrops(); it.lastPickup = null;
+      h.player.body.reset(T.home.x, T.home.y);
+      T.s().physics.world._elapsed = 0;
+      const dropX = T.home.x - dx;
+      const id = it.svc.spawnDrop('scrap', 1, dropX, T.home.y).createdId;
+      step();
+      const shown = !!(it.target && it.target.id === id) && /줍기/.test(it.view.promptText || '');
+      h.input.keys.right.isDown = withMove; it.keyE._justDown = true;
+      step();
+      h.input.keys.right.isDown = false;
+      return { shown, dist: +(h.player.sprite.x - dropX).toFixed(4), picked: !it.svc.drop(id), pickup: it.lastPickup && it.lastPickup.ok };
+    };
+    const moving = run(47.5, true);
+    const still = run(47.5, false);
+    // 지난 프레임 상자 대상이 남아 있어도 현재 위치에서 범위 밖이면 열리지 않음
+    it.devClearDrops(); step();
+    it.target = { kind: 'crate', id: 'crate_0', x: 0, y: 0, dist: 0 };
+    const staleCrate = it.interact();
+    const staleOpen = it.ui.isOpen;
+    game.loop.start(game.step.bind(game));
+    return { moving, still, staleCrate, staleOpen };
+  });
+  await frames(page, 3);
+  C.check('C7 [검수 1] 이동+E 같은 프레임: 실행 시점 48px 밖이면 줍지 않음 (정지 상태 47.5px 는 줍기), 지난 대상으로 상자 안 열림',
+    c7.moving.shown && c7.moving.dist > 48 && !c7.moving.picked && c7.moving.pickup === null && c7.still.shown && c7.still.picked && c7.still.pickup === true && c7.staleCrate === null && !c7.staleOpen, JSON.stringify(c7));
+
   // =================================================================== D. 무게 이동 배율 (실측)
   async function measure(grantFn) {
     await ev((g) => { T.clean(); T.h().debug.infiniteStamina = false; T.h().stats.infiniteStamina = false; const svc = T.svc(); for (const [id, n] of g) svc.grant('backpack', id, n); }, grantFn);
@@ -311,10 +345,22 @@ const URL = process.argv[2] || 'http://localhost:5173/';
   await tap(page, 'i'); await frames(page, 2);
   const f3 = await ev(() => T.stacks().length);
   C.check('F3 창 열림 중 개발자 키(I 지급) 무시', f3 === 3, `${f3}`);
+  // F3b (v0.0.4 검수 2) 창 열림 + 개발자 모드: 패널 밖 캔버스 휠로 줌 안 바뀜 (닫으면 정상 동작)
+  const z0 = await ev(() => T.h().camera.camera.zoom);
+  await page.mouse.move(20, 20); await page.mouse.wheel(0, -120); await frames(page, 3);
+  const pr = await ev(() => { const g = document.querySelector('.inv-grid[data-cid="backpack"]').getBoundingClientRect(); return { x: g.left + 5, y: g.top + 5 }; });
+  await page.mouse.move(pr.x, pr.y); await page.mouse.wheel(0, -120); await frames(page, 3);
+  const zOpen = await ev(() => ({ zoom: T.h().camera.camera.zoom, req: T.h().camera.requestedZoom, open: T.it().ui.isOpen }));
+  C.check('F3b [검수 2] 창 열림 중 패널 밖·안 휠 → 개발자 줌 변화 없음', zOpen.open && zOpen.zoom === z0 && zOpen.req === z0, JSON.stringify({ z0, zOpen }));
+
   // Tab 닫기 후 이전 입력이 새지 않음
   await tap(page, 'Tab'); await frames(page, 4);
   const f4 = await ev(() => ({ ammo: T.h().pistol.ammo, proj: T.h().projectiles.count('player'), reloading: T.h().pistol.reloading, grant: T.stacks().length, blocked: T.h().combat.inputBlocked }));
   C.check('F4 닫은 뒤 쌓인 입력(클릭·R·I) 실행 안 됨, 입력 차단 해제', f4.ammo === 5 && f4.proj === 0 && !f4.reloading && f4.grant === 3 && !f4.blocked, JSON.stringify(f4));
+  await page.mouse.move(20, 20); await page.mouse.wheel(0, -120); await frames(page, 3);
+  const zClosed = await ev(() => T.h().camera.requestedZoom);
+  C.check('F4b 창을 닫으면 개발자 휠 줌 정상 동작 (대조군)', zClosed > z0, `${z0} → ${zClosed}`);
+  await ev(() => { T.h().camera.resetZoom(); });
   await ev(() => { T.h().debug.devMode = false; });
 
   // =================================================================== G. 드래그·회전·분할·메뉴 (실제 마우스)

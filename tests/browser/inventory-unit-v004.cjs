@@ -247,6 +247,40 @@ const URL = process.argv[2] || 'http://localhost:5173/';
       }
       out.crateFit = fitAll;
     }
+    // ---------------- (v0.0.4 검수 3) 읽기 API 반환값으로 내부 상태 변경 불가
+    {
+      const s = svc();
+      s.grant(BP, 'scrap', 1);
+      s.spawnDrop('wood', 2, 10, 10);
+      const v0 = s.version; const before = snap(s);
+      const tries = {};
+      // 동결 객체 대입은 엄격 모드(앱 코드·모듈)에서 TypeError, 비엄격(콘솔)에서는 무시된다 → 둘 다 '차단', 판정은 실제 상태 비교
+      const attempt = (name, fn) => {
+        try { fn(); tries[name] = snap(s) === before && s.totalQty('scrap') === 1 && s.totalQty('wood') === 2 ? 'blocked' : 'CHANGED'; }
+        catch (e) { tries[name] = e instanceof TypeError ? 'blocked' : String(e); }
+      };
+      attempt('backpack.qty', () => { s.backpack.stacks[0].qty = 2; });
+      attempt('container.x', () => { s.container(BP).stacks[0].x = 3; });
+      attempt('findStack.qty', () => { s.findStack(s.backpack.stacks[0].instanceId).qty = 9; });
+      attempt('stacks.push', () => { s.backpack.stacks.push({ ...s.backpack.stacks[0], instanceId: 'x' }); });
+      attempt('stacks.splice', () => { s.backpack.stacks.splice(0, 1); });
+      attempt('container.cols', () => { s.backpack.cols = 99; });
+      attempt('drop.qty', () => { s.drop([...s.drops.keys()][0]).qty = 5; });
+      attempt('drops.delete', () => { if (typeof s.drops.delete !== 'function') throw new TypeError('no delete'); s.drops.delete([...s.drops.keys()][0]); });
+      attempt('drops.set', () => { if (typeof s.drops.set !== 'function') throw new TypeError('no set'); s.drops.set('d', {}); });
+      out.sealTries = tries;
+      out.sealStrict = (() => { 'use strict'; try { s.backpack.stacks[0].qty = 7; return 'no-throw'; } catch (e) { return e instanceof TypeError ? 'TypeError' : String(e); } })();
+      out.sealUnchanged = snap(s) === before && s.version === v0 && s.totalQty('scrap') === 1 && s.ledgerQty('scrap') === 1 && s.validate() === null;
+      // 이후 트랜잭션은 정상 (봉인이 정상 변경을 막지 않음)
+      const r = s.grant(BP, 'scrap', 3);
+      out.sealAfterTx = r.ok && s.totalQty('scrap') === 4 && s.validate() === null && Object.isFrozen(s.backpack.stacks[0]);
+    }
+    // 바닥 아이템도 최대 겹침 이하 (40개 드롭 → 30 + 10)
+    {
+      const s = svc();
+      s.spawnDrop('scrap', 40, 5, 5);
+      out.dropStack = [...s.drops.values()].map((d) => d.qty).sort((a, b) => b - a).join() + '|' + s.validate();
+    }
     return out;
   });
 
@@ -298,6 +332,9 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     lt.scrap === 1 && lt.scrapMin === 1 && lt.scrapMax === 3 && Math.abs(lt.parts - 0.3) < 0.015 && Math.abs(lt.crystal - 0.1) < 0.01 && Math.abs(lt.bandage - 0.15) < 0.012, JSON.stringify(lt));
   C.check('보급 상자 내용물이 4×3 격자에 항상 전부 들어감 (1000회)', R.crateFit);
   C.check('무결성 검사 통과 (모든 시나리오)', !R.validA && !R.validB && !R.validC && !R.validD && !R.validE && !R.validF, JSON.stringify([R.validA, R.validB, R.validC, R.validD, R.validE, R.validF]));
+  C.check('[검수 3] 읽기 API 반환값 변경 시도 전부 차단 (묶음·배열·컨테이너·바닥 아이템·Map), 내부 수량·버전·장부 불변', Object.values(R.sealTries).every((v) => v === 'blocked') && R.sealUnchanged && R.sealStrict === 'TypeError', JSON.stringify({ ...R.sealTries, strict: R.sealStrict }));
+  C.check('[검수 3] 봉인 후에도 트랜잭션 정상, 커밋된 상태는 다시 동결', R.sealAfterTx);
+  C.check('바닥 아이템 수량도 최대 겹침 이하 (40 → 30+10, 무결성 검사에 포함)', R.dropStack === '30,10|null', R.dropStack);
   C.check('콘솔 오류·경고 없음', errors.length === 0, errors.slice(0, 3).join(' | '));
   const ok = C.summary();
   await browser.close();

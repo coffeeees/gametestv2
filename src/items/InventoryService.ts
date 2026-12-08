@@ -103,6 +103,8 @@ interface State {
   ledger: Map<string, number>;
   nextInst: number;
   nextDrop: number;
+  /** 커밋된 상태의 바닥 아이템 읽기 전용 보기 (sealState 가 설정) */
+  dropsView?: ReadonlyMap<string, WorldDrop>;
 }
 
 export const BACKPACK_ID = 'backpack';
@@ -143,6 +145,7 @@ export class InventoryService {
     this.s = { containers: new Map(), drops: new Map(), ledger: new Map(), nextInst: 0, nextDrop: 0 };
     this.s.containers.set(BACKPACK_ID, { id: BACKPACK_ID, kind: 'backpack', label: '배낭', cols: BACKPACK.cols, rows: BACKPACK.rows, stacks: [] });
     for (const id of ITEM_IDS) this.s.ledger.set(id, 0);
+    this.s = sealState(this.s);
   }
 
   // ================================================================ 읽기
@@ -160,8 +163,9 @@ export class InventoryService {
     for (const c of this.s.containers.values()) for (const st of c.stacks) if (st.instanceId === instanceId) return st;
     return undefined;
   }
+  /** 읽기 전용 보기 (내부 Map 을 직접 내주지 않음: set/delete 불가) */
   get drops(): ReadonlyMap<string, Readonly<WorldDrop>> {
-    return this.s.drops;
+    return this.s.dropsView!;
   }
   drop(id: string): Readonly<WorldDrop> | undefined {
     return this.s.drops.get(id);
@@ -240,7 +244,7 @@ export class InventoryService {
   /** 상자 등 컨테이너 추가 (이미 있으면 그대로) */
   ensureContainer(id: string, kind: ContainerKind, label: string, cols: number, rows: number): void {
     if (this.s.containers.has(id)) return;
-    this.s.containers.set(id, { id, kind, label, cols, rows, stacks: [] });
+    this.s.containers.set(id, Object.freeze({ id, kind, label, cols, rows, stacks: Object.freeze([]) as unknown as ItemStack[] }));
     this.version++;
   }
 
@@ -564,7 +568,7 @@ export class InventoryService {
       if (!r.ok) return this.reject(r);
       const err = checkState(work);
       if (err) return this.reject({ ...fail(_req, 'integrity'), detail: err });
-      this.s = work;
+      this.s = sealState(work);
       this.version++;
       this.commits++;
       return r;
@@ -587,6 +591,52 @@ function idOrder(a: string, b: string): number {
   const na = Number(a.slice(a.lastIndexOf('_') + 1));
   const nb = Number(b.slice(b.lastIndexOf('_') + 1));
   return na - nb || (a < b ? -1 : a > b ? 1 : 0);
+}
+
+/**
+ * 커밋된 상태 봉인: 컨테이너·묶음 배열·묶음·바닥 아이템 객체를 동결하고 바닥 아이템은 읽기 전용 보기로 노출.
+ * 읽기 API 가 내부 객체를 돌려줘도 외부에서 수량·위치를 바꿀 수 없다 (엄격 모드에서 TypeError).
+ * 변경은 오직 tx() → cloneState() 사본에서만. 사본은 동결되지 않은 새 객체다.
+ */
+function sealState(s: State): State {
+  for (const c of s.containers.values()) {
+    for (const st of c.stacks) Object.freeze(st);
+    Object.freeze(c.stacks);
+    Object.freeze(c);
+  }
+  for (const d of s.drops.values()) Object.freeze(d);
+  s.dropsView = new ReadonlyMapView(s.drops);
+  return s;
+}
+
+class ReadonlyMapView<K, V> implements ReadonlyMap<K, V> {
+  constructor(private readonly m: Map<K, V>) {
+    Object.freeze(this);
+  }
+  get size(): number {
+    return this.m.size;
+  }
+  get(k: K): V | undefined {
+    return this.m.get(k);
+  }
+  has(k: K): boolean {
+    return this.m.has(k);
+  }
+  keys(): MapIterator<K> {
+    return this.m.keys();
+  }
+  values(): MapIterator<V> {
+    return this.m.values();
+  }
+  entries(): MapIterator<[K, V]> {
+    return this.m.entries();
+  }
+  forEach(fn: (v: V, k: K, map: ReadonlyMap<K, V>) => void): void {
+    this.m.forEach((v, k) => fn(v, k, this));
+  }
+  [Symbol.iterator](): MapIterator<[K, V]> {
+    return this.m.entries();
+  }
 }
 
 function cloneState(s: State): State {
@@ -719,7 +769,7 @@ function checkState(s: State): string | null {
   for (const [id, d] of s.drops) {
     if (d.id !== id || ids.has(id)) errs.push(`drop id ${id}`);
     ids.add(id);
-    if (!ITEM_DEFS[d.itemId] || !Number.isInteger(d.qty) || d.qty < 1) errs.push(`drop ${id} qty ${d.qty}`);
+    if (!ITEM_DEFS[d.itemId] || !Number.isInteger(d.qty) || d.qty < 1 || d.qty > ITEM_DEFS[d.itemId].maxStack) errs.push(`drop ${id} qty ${d.qty}`);
     if (!Number.isFinite(d.x) || !Number.isFinite(d.y)) errs.push(`drop ${id} pos`);
     totals.set(d.itemId, (totals.get(d.itemId) ?? 0) + d.qty);
   }
